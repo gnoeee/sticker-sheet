@@ -82,3 +82,14 @@ test('custom page size is validated and page changes keep stickers', async ({ pa
   await expect(page.getByTestId('sticker-panel')).toContainText('off the page');
   await expect(page.locator('#sticker-x')).toHaveValue('150');
 });
+
+test('rulers are shown and re-space their numbers when zooming', async ({ page }) => {
+  await page.goto('./');
+  const top = page.getByTestId('ruler-top');
+  await expect(top).toBeVisible();
+  await expect(page.getByTestId('ruler-left')).toBeVisible();
+  const before = Number(await top.getAttribute('data-label-step'));
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  const after = Number(await top.getAttribute('data-label-step'));
+  expect(after).toBeLessThan(before); // zoomed in → numbers closer together in mm
+});

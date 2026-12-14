@@ -5,6 +5,7 @@ import { snapResize, snapValue, type Box, type Corner, type Polygon } from '../l
 import { pageDims } from '../state/docReducer';
 import type { StickerPatch } from '../state/docReducer';
 import type { Asset, DocState, Sticker } from '../state/types';
+import { Rulers } from './Rulers';
 
 export interface Warnings {
   gap: Set<string>;
@@ -249,6 +250,17 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   }, [doc.grid.show, doc.grid.spacingMm, pageW, pageH]);
 
   const px = 1 / scale; // one screen pixel in mm
+
+  // Extent of the selection (following live drags/resizes), shown on the rulers.
+  const highlight = (() => {
+    if (!selectedStickers.length) return null;
+    const boxes = selectedStickers.map(boxOf);
+    const x0 = Math.min(...boxes.map((b) => b.x));
+    const y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w));
+    const y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  })();
   const m = doc.marginMm;
 
   return (
@@ -395,6 +407,16 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
           />
         </Layer>
       </Stage>
+      <Rulers
+        width={size.w}
+        height={size.h}
+        originX={stageX}
+        originY={stageY}
+        scale={scale}
+        pageW={pageW}
+        pageH={pageH}
+        highlight={highlight}
+      />
       <div className="canvas-hint">Scroll to zoom · drag empty space to pan</div>
       <div className="canvas-tools">
         <button aria-label="Zoom out" onClick={() => zoomAt(zoom / 1.25, size.w / 2, size.h / 2)}>−</button>

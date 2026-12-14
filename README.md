@@ -63,6 +63,7 @@ If a file can't be used, a message explains why. For safety, anything inside an 
 - **Undo / Redo** are at the top (or `Ctrl+Z` / `Ctrl+Shift+Z`).
 - **Grid:** show or hide it, set its spacing, and turn on **Snap to grid** so stickers jump neatly onto grid lines.
 - **Arrow keys** move the selected sticker one grid step. **Shift + arrow** moves it 0.5 mm.
+- **Rulers** along the top and left show millimetres from the page's top-left corner. The numbers space out or close up as you zoom, and the selected sticker's size is shaded in blue on both rulers.
 - **Zoom** with the mouse wheel or the − / + buttons; drag an empty area to move around the page.
 
 Stickers may overlap: the app never stops you or moves things on its own.

@@ -70,7 +70,7 @@ input.invalid { border-color: var(--error); }
   position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; background: #fffe; padding: 4px; border-radius: 8px;
   border: 1px solid var(--border); align-items: center;
 }
-.canvas-hint { position: absolute; left: 10px; bottom: 10px; color: var(--muted); font-size: 12px; }
+.canvas-hint { position: absolute; left: 30px; bottom: 10px; color: var(--muted); font-size: 12px; }
 
 .modal-bg { position: fixed; inset: 0; background: #0006; display: flex; align-items: center; justify-content: center; z-index: 10; }
 .modal { background: #fff; border-radius: 10px; padding: 18px; min-width: 360px; max-width: 720px; max-height: 85vh; overflow: auto; }
@@ -83,3 +83,12 @@ input.invalid { border-color: var(--error); }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .errors { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 520px; }
 .errors .msg { display: flex; gap: 10px; justify-content: space-between; box-shadow: 0 2px 8px #0002; }
+
+.ruler { position: absolute; display: block; pointer-events: none; z-index: 2; }
+.ruler-top { top: 0; left: 0; }
+.ruler-left { top: 0; left: 0; }
+.ruler-corner {
+  position: absolute; top: 0; left: 0; width: 22px; height: 22px; z-index: 3; background: #eef0f3;
+  border-right: 1px solid #d9dde3; border-bottom: 1px solid #d9dde3; font-size: 9px; color: #6b7280;
+  display: flex; align-items: center; justify-content: center;
+}
