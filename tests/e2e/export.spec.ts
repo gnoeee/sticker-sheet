@@ -111,3 +111,52 @@ test('background fill colour (swatch and typed code) reaches the PDF', async ({ 
   report = await inspectPdf(readFileSync(await exportPdf(page, 'fill-orange.pdf')));
   expect(report.fills.map((f) => f.rgb.map((v) => Math.round(v * 255)))).toEqual([[255, 136, 0], [255, 136, 0], [255, 136, 0]]);
 });
+
+test('JPG photos: placed at full resolution, sideways phone photos turned upright, exported unchanged', async ({ page }) => {
+  await page.goto('./');
+  // Make a 600×300 px JPG in the browser.
+  const b64 = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 600;
+    c.height = 300;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 600, 300);
+    ctx.fillStyle = '#c33';
+    ctx.fillRect(100, 50, 400, 200);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.9));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = '';
+    for (const x of bytes) s += String.fromCharCode(x);
+    return btoa(s);
+  });
+  const jpg = Buffer.from(b64, 'base64');
+  // The same photo with an EXIF "turn 90°" tag, as phones save it.
+  const tiff = Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 8 + tiff.length, 0x45, 0x78, 0x69, 0x66, 0, 0]), tiff]);
+  const sideways = Buffer.concat([jpg.subarray(0, 2), app1, jpg.subarray(2)]);
+
+  await page.getByTestId('file-input').setInputFiles([
+    { name: 'photo.jpg', mimeType: 'image/jpeg', buffer: jpg },
+    { name: 'phone.jpeg', mimeType: 'image/jpeg', buffer: sideways },
+  ]);
+  await expect(page.getByTestId('library-item')).toHaveCount(2);
+
+  // 600 px at 300 DPI = 50.8 mm.
+  await page.getByTestId('library-item').nth(0).click();
+  await expect(page.locator('#sticker-width')).toHaveValue('50.8');
+  await expect(page.locator('#sticker-height')).toHaveValue('25.4');
+  await setField(page, 'sticker-x', 20);
+  await setField(page, 'sticker-y', 20);
+  await page.getByTestId('library-item').nth(1).click();
+  await expect(page.getByTestId('sticker-panel')).toContainText('phone.jpeg');
+  await expect(page.locator('#sticker-width')).toHaveValue('25.4');
+  await expect(page.locator('#sticker-height')).toHaveValue('50.8');
+  // JPGs can have their background removed too.
+  await expect(page.getByRole('button', { name: 'Remove background…' })).toBeVisible();
+
+  const report = await inspectPdf(readFileSync(await exportPdf(page, 'jpg.pdf')));
+  const images = report.placements.filter((p) => p.imagePixels);
+  expect(images.map((p) => p.imagePixels)).toEqual(['600x300', '300x600']);
+  expect(images.map((p) => Math.round(p.widthMm * 10) / 10)).toEqual([50.8, 25.4]);
+});

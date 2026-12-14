@@ -111,7 +111,7 @@ export function BackgroundDialog({ asset, onCancel, onApply }: Props) {
       c.height = full.h;
       c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), full.w, full.h), 0, 0);
       const blob: Blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/png'));
-      const name = asset.name.replace(/\.png$/i, '') + ' (no background).png';
+      const name = asset.name.replace(/\.(png|jpe?g)$/i, '') + ' (no background).png';
       onApply(await importPng(name, new Uint8Array(await blob.arrayBuffer())));
     } catch (e) {
       console.error(e);

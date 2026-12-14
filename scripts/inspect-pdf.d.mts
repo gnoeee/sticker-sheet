@@ -1,4 +1,4 @@
-export interface Placement { name: string; kind: 'bitmap' | 'vector'; widthMm: number; heightMm: number; leftMm: number; topMm: number; layer: string | null; rasterInside: number }
+export interface Placement { name: string; kind: 'bitmap' | 'vector'; widthMm: number; heightMm: number; leftMm: number; topMm: number; layer: string | null; rasterInside: number; imagePixels?: string }
 export interface Report {
   pages: number; pageWidthMm: number; pageHeightMm: number; layers: string[]; spotColours: string[]; placements: Placement[];
   cutLine: { strokeWidthPt: number | null; colourSpace: string | null; overprint: boolean; segments: number; layer: string | null };

@@ -17,6 +17,7 @@ const PNG_DEFAULT_DPI = 300;
 
 export function detectKind(bytes: Uint8Array): AssetKind | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
   const head = new TextDecoder().decode(bytes.subarray(0, 1024));
   if (head.includes('%PDF-')) return 'pdf';
   const start = head.replace(/^﻿/, '').trimStart();
@@ -30,6 +31,42 @@ function pngSize(bytes: Uint8Array): { w: number; h: number } | null {
   const w = dv.getUint32(16);
   const h = dv.getUint32(20);
   return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/**
+ * EXIF orientation of a JPEG (1 = upright). Phones often store photos sideways
+ * with this tag; browsers turn the picture on screen but PDF files don't.
+ */
+export function jpegOrientation(bytes: Uint8Array): number {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let p = 2;
+  while (p + 4 <= bytes.length && bytes[p] === 0xff) {
+    const marker = bytes[p + 1];
+    const len = dv.getUint16(p + 2);
+    if (marker === 0xda || len < 2) break; // start of image data: no more headers
+    // APP1 "Exif\0\0"
+    if (marker === 0xe1 && p + 10 <= bytes.length && dv.getUint32(p + 4) === 0x45786966 && dv.getUint16(p + 8) === 0) {
+      const t = p + 10; // TIFF header
+      if (t + 8 > bytes.length) return 1;
+      const le = dv.getUint16(t) === 0x4949;
+      const u16 = (o: number) => dv.getUint16(o, le);
+      const u32 = (o: number) => dv.getUint32(o, le);
+      const ifd = t + u32(t + 4);
+      if (ifd + 2 > bytes.length) return 1;
+      const n = u16(ifd);
+      for (let i = 0; i < n; i++) {
+        const e = ifd + 2 + i * 12;
+        if (e + 12 > bytes.length) return 1;
+        if (u16(e) === 0x0112) {
+          const v = u16(e + 8);
+          return v >= 1 && v <= 8 ? v : 1;
+        }
+      }
+      return 1;
+    }
+    p += 2 + len;
+  }
+  return 1;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -72,7 +109,31 @@ function fitNatural(wMm: number, hMm: number): { w: number; h: number } {
 export async function importPng(name: string, bytes: Uint8Array, id = newId('a')): Promise<Asset> {
   const size = pngSize(bytes);
   if (!size) throw new UserFacingError(`"${name}" looks damaged and could not be opened.`);
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));
+  return rasterAsset(name, bytes, 'png', id);
+}
+
+/** Make a library asset from JPG bytes. Sideways phone photos are turned upright. */
+export async function importJpg(name: string, bytes: Uint8Array, id = newId('a')): Promise<Asset> {
+  if (jpegOrientation(bytes) === 1) return rasterAsset(name, bytes, 'jpg', id);
+  // Store an upright copy (the browser applies the orientation when drawing).
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
+  try {
+    const img = await loadImage(url);
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    const blob: Blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), 'image/jpeg', 0.95));
+    return rasterAsset(name, new Uint8Array(await blob.arrayBuffer()), 'jpg', id);
+  } catch {
+    throw new UserFacingError(`"${name}" looks damaged and could not be opened.`);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function rasterAsset(name: string, bytes: Uint8Array, kind: 'png' | 'jpg', id: string): Promise<Asset> {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: kind === 'png' ? 'image/png' : 'image/jpeg' }));
   let img: HTMLImageElement;
   try {
     img = await loadImage(url);
@@ -80,12 +141,13 @@ export async function importPng(name: string, bytes: Uint8Array, id = newId('a')
     URL.revokeObjectURL(url);
     throw new UserFacingError(`"${name}" looks damaged and could not be opened.`);
   }
+  const size = { w: img.naturalWidth, h: img.naturalHeight };
   const mask = maskFromSource(img, size.w, size.h);
   const nat = fitNatural((size.w / PNG_DEFAULT_DPI) * 25.4, (size.h / PNG_DEFAULT_DPI) * 25.4);
   return {
     id,
     name,
-    kind: 'png',
+    kind,
     bytes,
     previewUrl: url,
     naturalW: nat.w,
@@ -215,9 +277,10 @@ export async function importFile(file: File): Promise<ImportOutcome> {
   if (!bytes.length) throw new UserFacingError(`"${file.name}" is empty.`);
   const kind = detectKind(bytes);
   if (!kind) {
-    throw new UserFacingError(`"${file.name}" isn't a supported file. Please use PNG, SVG or PDF files.`);
+    throw new UserFacingError(`"${file.name}" isn't a supported file. Please use PNG, JPG, SVG or PDF files.`);
   }
   if (kind === 'png') return { type: 'assets', assets: [await importPng(file.name, bytes)] };
+  if (kind === 'jpg') return { type: 'assets', assets: [await importJpg(file.name, bytes)] };
   if (kind === 'svg') return { type: 'assets', assets: [await importSvg(file.name, bytes)] };
   const pdf = await openPdf(file.name, bytes);
   if (pdf.pageCount === 1) return { type: 'assets', assets: await assetsFromPdfPages(pdf, [0]) };

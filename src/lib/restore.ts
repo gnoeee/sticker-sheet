@@ -1,6 +1,6 @@
 // Turn a saved project back into library assets (re-reads each artwork file).
 import type { Asset } from '../state/types';
-import { assetsFromPdfPages, importPng, importSvg, openPdf } from './importers';
+import { assetsFromPdfPages, importJpg, importPng, importSvg, openPdf } from './importers';
 import type { SavedProject } from './project';
 
 export async function restoreAssets(p: SavedProject): Promise<{ assets: Asset[]; failed: string[] }> {
@@ -12,6 +12,7 @@ export async function restoreAssets(p: SavedProject): Promise<{ assets: Asset[];
     try {
       if (!bytes) throw new Error('missing');
       if (a.kind === 'png') assets.push(await importPng(a.name, bytes, a.id));
+      else if (a.kind === 'jpg') assets.push(await importJpg(a.name, bytes, a.id));
       else if (a.kind === 'svg') assets.push(await importSvg(a.name, bytes, a.id));
       else {
         let pdf = pdfs.get(a.blob);

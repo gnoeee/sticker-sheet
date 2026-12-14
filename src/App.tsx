@@ -19,7 +19,7 @@ import { historyReducer, initHistory, initialDoc, newId, pageDims } from './stat
 import { normalizeDoc, projectFromFileText, projectToFileText, serializeProject, ProjectError, PROJECT_EXTENSION, type SavedProject } from './lib/project';
 import { restoreAssets } from './lib/restore';
 import { clearAutosave, loadAutosave, saveAutosave } from './lib/storage';
-import type { Asset, Sticker } from './state/types';
+import { isRaster, type Asset, type Sticker } from './state/types';
 
 export default function App() {
   const [hist, dispatch] = useReducer(historyReducer, undefined, () => initHistory());
@@ -222,7 +222,7 @@ export default function App() {
     const m = new Map<string, number>();
     for (const s of doc.stickers) {
       const a = assets.get(s.assetId);
-      if (a?.kind !== 'png' || !a.pixelW || !a.pixelH) continue;
+      if (!isRaster(a?.kind) || !a?.pixelW || !a.pixelH) continue;
       const dpi = Math.min(effectiveDpi(a.pixelW, s.w), effectiveDpi(a.pixelH, s.h));
       if (dpi < 300) m.set(s.id, dpi);
     }

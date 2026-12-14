@@ -39,14 +39,14 @@ export function Library({ assets, busy, onFiles, onPlace }: Props) {
           }}
         >
           {busy ? 'Opening files…' : <>Drop files here or <u>click to choose</u></>}
-          <div className="hint">PNG, SVG or PDF. You can pick several at once.</div>
+          <div className="hint">PNG, JPG, SVG or PDF. You can pick several at once.</div>
         </div>
         <input
           ref={inputRef}
           data-testid="file-input"
           type="file"
           multiple
-          accept=".png,.svg,.pdf,image/png,image/svg+xml,application/pdf"
+          accept=".png,.jpg,.jpeg,.svg,.pdf,image/png,image/jpeg,image/svg+xml,application/pdf"
           style={{ display: 'none' }}
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);

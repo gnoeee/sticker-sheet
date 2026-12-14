@@ -1,5 +1,5 @@
 import type { StickerPatch } from '../state/docReducer';
-import type { Asset, Sticker } from '../state/types';
+import { isRaster, type Asset, type Sticker } from '../state/types';
 import { NumberField } from './NumberField';
 
 interface Props {
@@ -64,12 +64,12 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
             </label>
           </div>
           <p className="hint">Untick to stretch the picture freely.</p>
-          {asset?.kind === 'png' ? (
+          {isRaster(asset?.kind) ? (
             <div className="row">
               <button onClick={onRemoveBackground}>Remove background…</button>
             </div>
           ) : (
-            <p className="hint">Remove background works on PNG pictures. SVG and PDF artwork usually has a see-through background already.</p>
+            <p className="hint">Remove background works on PNG and JPG pictures. SVG and PDF artwork usually has a see-through background already.</p>
           )}
           <NumberField label="From left" value={one.x} min={-2000} max={4000} step={0.5} onCommit={(x) => onUpdate([{ id: one.id, x }])} id="sticker-x" />
           <NumberField label="From top" value={one.y} min={-2000} max={4000} step={0.5} onCommit={(y) => onUpdate([{ id: one.id, y }])} id="sticker-y" />

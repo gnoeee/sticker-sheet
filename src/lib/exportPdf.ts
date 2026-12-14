@@ -17,7 +17,7 @@ import {
   type PDFRef,
 } from 'pdf-lib';
 import { pageDims } from '../state/docReducer';
-import type { Asset, DocState } from '../state/types';
+import { isRaster, type Asset, type DocState } from '../state/types';
 import { hexToRgb01 } from './color';
 import type { Polygon } from './geometry';
 import { mmToPt } from './units';
@@ -132,9 +132,9 @@ export async function buildPdf(
       const cached = art.get(a.id);
       if (cached) return cached;
       let x: ArtXObject;
-      if (a.kind === 'png') {
-        // Embeds the original file: full resolution, no resampling.
-        const img = await pdf.embedPng(a.bytes);
+      if (a.kind === 'png' || a.kind === 'jpg') {
+        // Embeds the original file: full resolution, no resampling (JPG stays JPG, no re-compression).
+        const img = a.kind === 'png' ? await pdf.embedPng(a.bytes) : await pdf.embedJpg(a.bytes);
         x = { ref: img.ref, bw: 1, bh: 1, rotate: 0 };
       } else {
         let src: PDFDocument;
@@ -168,7 +168,7 @@ export async function buildPdf(
         ops.push(op('f'), op('Q'));
       }
       const x = await getArt(asset);
-      const name = page.node.newXObject(asset.kind === 'png' ? 'Im' : 'Art', x.ref);
+      const name = page.node.newXObject(isRaster(asset.kind) ? 'Im' : 'Art', x.ref);
       const [px, pyTop] = toPt(s.x, s.y);
       const W = mmToPt(s.w);
       const H = mmToPt(s.h);

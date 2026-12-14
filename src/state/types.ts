@@ -61,7 +61,10 @@ export interface DocState {
   layers: LayerVisibility;
 }
 
-export type AssetKind = 'png' | 'svg' | 'pdf';
+export type AssetKind = 'png' | 'jpg' | 'svg' | 'pdf';
+
+/** Pixel pictures (PNG, JPG): have a resolution, can have their background removed. */
+export const isRaster = (kind: AssetKind | undefined) => kind === 'png' || kind === 'jpg';
 
 export interface AlphaMask {
   width: number;
