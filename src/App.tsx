@@ -32,8 +32,20 @@ export default function App() {
   const [pdfQueue, setPdfQueue] = useState<PendingPdf[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [bgAssetId, setBgAssetId] = useState<string | null>(null);
+  /**
+   * Pictures removed from the library. They are kept in memory so Undo can bring back
+   * stickers that used them; such a picture shows in the library again while it is in use.
+   */
+  const [removedAssets, setRemovedAssets] = useState<Set<string>>(() => new Set());
 
   const addError = (text: string) => setErrors((e) => [...e, { id: newId('e'), text }]);
+
+  // ---------- library ----------
+  const libraryAssets = useMemo(() => {
+    const used = new Set(doc.stickers.map((s) => s.assetId));
+    return assetList.filter((a) => !removedAssets.has(a.id) || used.has(a.id));
+  }, [assetList, removedAssets, doc.stickers]);
+
 
   // ---------- saving ----------
   const [saveStatus, setSaveStatus] = useState('');
@@ -48,6 +60,7 @@ export default function App() {
     // Stickers whose artwork could not be read are dropped rather than shown blank.
     const doc = { ...p.doc, stickers: p.doc.stickers.filter((s) => ok.has(s.assetId)) };
     setAssetList(restored);
+    setRemovedAssets(new Set());
     dispatch({ type: 'load', doc });
     loadedRef.current = { doc, assets: restored };
     setSelection([]);
@@ -77,20 +90,21 @@ export default function App() {
   useEffect(() => {
     if (!autosaveReady) return;
     const loaded = loadedRef.current;
-    if (loaded && loaded.doc === doc && loaded.assets === assetList) return;
+    if (loaded && loaded.doc === doc && loaded.assets === assetList && !removedAssets.size) return;
     loadedRef.current = null;
     setSaveStatus('Saving…');
     const t = setTimeout(() => {
-      saveAutosave(serializeProject(doc, assetList))
+      saveAutosave(serializeProject(doc, libraryAssets))
         .then(() => setSaveStatus('Saved in this browser'))
         .catch(() => setSaveStatus("Couldn't save in this browser – use Save project"));
     }, 600);
     return () => clearTimeout(t);
-  }, [doc, assetList, autosaveReady]);
+  }, [doc, libraryAssets, autosaveReady]);
 
   const newProject = () => {
-    if ((doc.stickers.length || assetList.length) && !window.confirm('Start a new, empty sheet? Your current sheet will be cleared. Use “Save project” first if you want to keep it.')) return;
+    if ((doc.stickers.length || libraryAssets.length) && !window.confirm('Start a new, empty sheet? Your current sheet will be cleared. Use “Save project” first if you want to keep it.')) return;
     setAssetList([]);
+    setRemovedAssets(new Set());
     dispatch({ type: 'load', doc: initialDoc });
     setSelection([]);
     clearAutosave().catch(() => {});
@@ -110,7 +124,7 @@ export default function App() {
   };
 
   const saveProject = () => {
-    const text = projectToFileText(serializeProject(doc, assetList));
+    const text = projectToFileText(serializeProject(doc, libraryAssets));
     downloadBytes(new TextEncoder().encode(text), 'sticker-sheet' + PROJECT_EXTENSION, 'application/json');
   };
 
@@ -151,6 +165,19 @@ export default function App() {
     };
     dispatch({ type: 'addStickers', stickers: [sticker] });
     setSelection([sticker.id]);
+  };
+
+  // ---------- library ----------
+  const removeAsset = (assetId: string) => {
+    const a = assets.get(assetId);
+    if (!a) return;
+    const using = doc.stickers.filter((s) => s.assetId === assetId);
+    if (using.length) {
+      const n = using.length === 1 ? 'a sticker' : `${using.length} stickers`;
+      if (!window.confirm(`"${a.name}" is used by ${n} on the page. Remove it from your artwork and take ${using.length === 1 ? 'that sticker' : 'those stickers'} off the page? (Undo brings ${using.length === 1 ? 'it' : 'them'} back.)`)) return;
+      dispatch({ type: 'deleteStickers', ids: using.map((s) => s.id) });
+    }
+    setRemovedAssets((r) => new Set(r).add(assetId));
   };
 
   // ---------- editing commands ----------
@@ -310,7 +337,7 @@ export default function App() {
         onSave={saveProject}
         saveStatus={saveStatus}
       />
-      <Library assets={assetList} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} />
+      <Library assets={libraryAssets} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} onRemove={removeAsset} />
       <CanvasView
         doc={doc}
         assets={assets}

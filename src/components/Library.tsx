@@ -7,9 +7,10 @@ interface Props {
   busy: boolean;
   onFiles: (files: File[]) => void;
   onPlace: (assetId: string) => void;
+  onRemove: (assetId: string) => void;
 }
 
-export function Library({ assets, busy, onFiles, onPlace }: Props) {
+export function Library({ assets, busy, onFiles, onPlace, onRemove }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
 
@@ -71,6 +72,17 @@ export function Library({ assets, busy, onFiles, onPlace }: Props) {
             >
               <img src={a.previewUrl} alt={a.name} />
               <div className="name">{a.name}</div>
+              <button
+                className="asset-remove"
+                aria-label={`Remove "${a.name}" from your artwork`}
+                title="Remove from your artwork"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(a.id);
+                }}
+              >
+                ✕
+              </button>
             </div>
           ))}
         </div>

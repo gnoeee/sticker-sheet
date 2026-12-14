@@ -134,3 +134,38 @@ test('remove background: keeps inner white, adds a cleaned copy, cut line follow
   await expect(page.getByTestId('sticker-panel')).toContainText('whitebg.png');
   await expect(page.getByTestId('sticker-panel')).not.toContainText('no background');
 });
+
+test('pictures can be removed from Your artwork; stickers using them go too, and Undo brings them back', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('heart.png'), fx('star.svg')]);
+  await expect(page.getByTestId('library-item')).toHaveCount(2);
+
+  // An unused picture goes straight away.
+  await page.getByRole('button', { name: 'Remove "star.svg" from your artwork' }).click();
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+  await expect(page.getByTestId('sticker-panel')).not.toContainText('star.svg');
+
+  // A picture in use asks first. Saying no keeps everything.
+  await page.getByTestId('library-item').first().click();
+  await page.getByTestId('library-item').first().click();
+  let message = '';
+  page.once('dialog', (d) => {
+    message = d.message();
+    d.dismiss();
+  });
+  await page.getByRole('button', { name: 'Remove "heart.png" from your artwork' }).click();
+  expect(message).toContain('used by 2 stickers');
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Remove "heart.png" from your artwork' }).click();
+  await expect(page.getByTestId('library-item')).toHaveCount(0);
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('Click a sticker');
+
+  // Undo: the stickers and their picture come back.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('2 stickers selected');
+});
