@@ -1,0 +1,84 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const fx = (n: string) => path.join(import.meta.dirname, '..', 'fixtures', n);
+
+test('uploads PNG, SVG and a multi-page PDF; rejects unsupported files', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByLabel('Page size')).toHaveValue('A4');
+  await page.getByTestId('file-input').setInputFiles([fx('heart.png'), fx('star.svg'), fx('shapes.pdf'), fx('notes.txt')]);
+  await expect(page.getByRole('dialog', { name: 'Choose PDF pages' })).toBeVisible();
+  await page.getByLabel('Page 2').check();
+  await page.getByRole('button', { name: 'Add 2 pages' }).click();
+  await expect(page.getByTestId('library-item')).toHaveCount(4);
+  await expect(page.getByRole('alert')).toContainText('isn\'t a supported file');
+});
+
+test('sanitizes SVG files', async ({ page }) => {
+  test.skip(!!process.env.PW_BASE_URL, 'imports source modules, which only the dev server serves');
+  await page.goto('./');
+  const result = await page.evaluate(async () => {
+    const mod = await import('/src/lib/svg.ts' as string);
+    const src = await (await fetch('/tests/fixtures/evil.svg')).text();
+    return mod.sanitizeSvg(src).text as string;
+  });
+  expect(result).not.toMatch(/<script/i);
+  expect(result).not.toMatch(/onload|onclick/i);
+  expect(result).not.toMatch(/foreignObject/i);
+  expect(result).not.toContain('https://example.com');
+  expect(result).toContain('<circle');
+  expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+});
+
+test('drag and drop: files onto the upload area, artwork onto the page', async ({ page }) => {
+  await page.goto('./');
+  // Drop two files at once on the upload area.
+  const files = ['heart.png', 'star.svg'].map((n) => ({ n, b64: readFileSync(fx(n)).toString('base64') }));
+  const dt = await page.evaluateHandle((list) => {
+    const d = new DataTransfer();
+    for (const { n, b64 } of list) {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      d.items.add(new File([bytes], n));
+    }
+    return d;
+  }, files);
+  await page.locator('.dropzone').dispatchEvent('drop', { dataTransfer: dt });
+  await expect(page.getByTestId('library-item')).toHaveCount(2);
+
+  // Drag the star from the library onto the page; place the same upload twice.
+  await page.getByTestId('library-item').nth(1).dragTo(page.getByTestId('canvas'), { targetPosition: { x: 300, y: 250 } });
+  await expect(page.getByTestId('sticker-panel')).toContainText('star.svg');
+  await page.getByTestId('library-item').nth(1).click();
+  await page.getByRole('button', { name: 'Duplicate' }).click();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('3 stickers selected');
+
+  // Undo the duplicate, then redo it.
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('2 stickers selected');
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('3 stickers selected');
+});
+
+test('custom page size is validated and page changes keep stickers', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  await page.getByTestId('library-item').first().click();
+  await page.locator('#sticker-x').fill('150');
+  await page.locator('#sticker-x').press('Enter');
+  await page.getByLabel('Page size').selectOption('custom');
+  await page.getByLabel('Custom unit').selectOption('in');
+  await page.getByLabel('Custom width').fill('0.1');
+  await page.getByLabel('Custom width').press('Enter');
+  await expect(page.getByRole('alert')).toContainText('at least');
+  await page.getByLabel('Custom width').fill('4');
+  await page.getByLabel('Custom height').fill('6');
+  await page.getByLabel('Custom height').press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // 4×6 in is ~101.6 mm wide, so the sticker at 150 mm is now off the page — but still there.
+  await expect(page.getByTestId('sticker-panel')).toContainText('off the page');
+  await expect(page.locator('#sticker-x')).toHaveValue('150');
+});

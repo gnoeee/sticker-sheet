@@ -1,0 +1,407 @@
+import Konva from 'konva';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Group, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
+import { snapResize, snapValue, type Box, type Corner, type Polygon } from '../lib/geometry';
+import { pageDims } from '../state/docReducer';
+import type { StickerPatch } from '../state/docReducer';
+import type { Asset, DocState, Sticker } from '../state/types';
+
+export interface Warnings {
+  gap: Set<string>;
+  margin: Set<string>;
+  offPage: Set<string>;
+  lowDpi: Set<string>;
+}
+
+interface Props {
+  doc: DocState;
+  assets: Map<string, Asset>;
+  selection: string[];
+  outlines: Map<string, Polygon[]>;
+  warnings: Warnings;
+  onSelect: (ids: string[]) => void;
+  onUpdate: (patches: StickerPatch[]) => void;
+  onDropAsset: (assetId: string, xMm: number, yMm: number) => void;
+}
+
+export const ASSET_DRAG_TYPE = 'application/x-sticker-asset';
+const CUT_COLOR = '#ff00ff';
+const PADDING_PX = 40;
+
+function useImages(assets: Map<string, Asset>) {
+  const cache = useRef(new Map<string, HTMLImageElement>());
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    for (const a of assets.values()) {
+      if (cache.current.has(a.id)) continue;
+      const img = new window.Image();
+      img.onload = () => setTick((t) => t + 1);
+      img.src = a.previewUrl;
+      cache.current.set(a.id, img);
+    }
+  }, [assets]);
+  return cache.current;
+}
+
+function flat(poly: Polygon, dx: number, dy: number, sx = 1, sy = 1): number[] {
+  const out: number[] = [];
+  for (const p of poly) out.push(dx + p.x * sx, dy + p.y * sy);
+  return out;
+}
+
+export function CanvasView({ doc, assets, selection, outlines, warnings, onSelect, onUpdate, onDropAsset }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<Konva.Stage>(null);
+  const trRef = useRef<Konva.Transformer>(null);
+  const nodeRefs = useRef(new Map<string, Konva.Group>());
+  const [size, setSize] = useState({ w: 800, h: 600 });
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  /** Positions/sizes while a drag or resize is in progress (not yet committed). */
+  const [live, setLiveState] = useState<Map<string, Box>>(new Map());
+  const liveRef = useRef<Map<string, Box>>(new Map());
+  const setLive = (m: Map<string, Box>) => {
+    liveRef.current = m;
+    setLiveState(m);
+  };
+  const dragStart = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const images = useImages(assets);
+
+  const { w: pageW, h: pageH } = pageDims(doc.page);
+  const fit = Math.max(0.05, Math.min((size.w - PADDING_PX * 2) / pageW, (size.h - PADDING_PX * 2) / pageH));
+  const scale = fit * zoom;
+  const stageX = (size.w - pageW * scale) / 2 + pan.x;
+  const stageY = (size.h - pageH * scale) / 2 + pan.y;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  // Re-fit when the page size changes.
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [pageW, pageH]);
+
+  const selectedSet = useMemo(() => new Set(selection), [selection]);
+  const selectedStickers = doc.stickers.filter((s) => selectedSet.has(s.id));
+  const keepRatio = selectedStickers.length > 0 && selectedStickers.every((s) => s.lockAspect);
+
+  useEffect(() => {
+    const tr = trRef.current;
+    if (!tr) return;
+    const nodes = selection.map((id) => nodeRefs.current.get(id)).filter(Boolean) as Konva.Group[];
+    tr.nodes(doc.layers.stickers ? nodes : []);
+    tr.getLayer()?.batchDraw();
+  }, [selection, doc.stickers, doc.layers.stickers]);
+
+  const boxOf = (s: Sticker): Box => live.get(s.id) ?? { x: s.x, y: s.y, w: s.w, h: s.h };
+
+  // ---------- zoom & pan ----------
+  const zoomAt = (newZoom: number, px: number, py: number) => {
+    newZoom = Math.min(20, Math.max(0.1, newZoom));
+    const mmX = (px - stageX) / scale;
+    const mmY = (py - stageY) / scale;
+    const ns = fit * newZoom;
+    setZoom(newZoom);
+    setPan({
+      x: px - mmX * ns - (size.w - pageW * ns) / 2,
+      y: py - mmY * ns - (size.h - pageH * ns) / 2,
+    });
+  };
+
+  const onWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
+    e.evt.preventDefault();
+    const p = stageRef.current!.getPointerPosition() ?? { x: size.w / 2, y: size.h / 2 };
+    const factor = e.evt.deltaY < 0 ? 1.1 : 1 / 1.1;
+    zoomAt(zoom * factor, p.x, p.y);
+  };
+
+  // ---------- selection ----------
+  const handlePointerDown = (s: Sticker, e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    e.cancelBubble = true;
+    const shift = 'shiftKey' in e.evt && (e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey);
+    if (shift) {
+      onSelect(selectedSet.has(s.id) ? selection.filter((id) => id !== s.id) : [...selection, s.id]);
+    } else if (!selectedSet.has(s.id)) {
+      onSelect([s.id]);
+    }
+  };
+
+  // ---------- dragging ----------
+  const movingIds = (s: Sticker) => (selectedSet.has(s.id) ? selection : [s.id]);
+
+  const onDragStart = (s: Sticker) => {
+    dragStart.current = new Map(
+      doc.stickers.filter((o) => movingIds(s).includes(o.id)).map((o) => [o.id, { x: o.x, y: o.y }]),
+    );
+  };
+
+  const onDragMove = (s: Sticker, e: Konva.KonvaEventObject<DragEvent>) => {
+    const node = e.target as unknown as Konva.Group;
+    let nx = node.x();
+    let ny = node.y();
+    if (doc.grid.snap) {
+      nx = snapValue(nx, doc.grid.spacingMm);
+      ny = snapValue(ny, doc.grid.spacingMm);
+      node.position({ x: nx, y: ny });
+    }
+    const start = dragStart.current.get(s.id) ?? { x: s.x, y: s.y };
+    const dx = nx - start.x;
+    const dy = ny - start.y;
+    const next = new Map<string, Box>();
+    for (const o of doc.stickers) {
+      const st = dragStart.current.get(o.id);
+      if (!st) continue;
+      const pos = { x: st.x + dx, y: st.y + dy };
+      if (o.id !== s.id) nodeRefs.current.get(o.id)?.position(pos);
+      next.set(o.id, { ...pos, w: o.w, h: o.h });
+    }
+    setLive(next);
+  };
+
+  const onDragEnd = () => {
+    const patches: StickerPatch[] = [];
+    for (const [id, b] of liveRef.current) patches.push({ id, x: b.x, y: b.y });
+    dragStart.current = new Map();
+    setLive(new Map());
+    if (patches.some((p) => {
+      const s = doc.stickers.find((o) => o.id === p.id);
+      return s && (s.x !== p.x || s.y !== p.y);
+    })) {
+      onUpdate(patches);
+    }
+  };
+
+  // ---------- resizing ----------
+  const readNodes = (): Map<string, Box> => {
+    const m = new Map<string, Box>();
+    for (const s of selectedStickers) {
+      const n = nodeRefs.current.get(s.id);
+      if (!n) continue;
+      m.set(s.id, { x: n.x(), y: n.y(), w: s.w * n.scaleX(), h: s.h * n.scaleY() });
+    }
+    return m;
+  };
+
+  const boundBoxFunc = (oldBox: { x: number; y: number; width: number; height: number; rotation: number }, newBox: typeof oldBox) => {
+    if (newBox.width < 4 || newBox.height < 4) return oldBox;
+    const tr = trRef.current;
+    if (!doc.grid.snap || selection.length !== 1 || !tr) return newBox;
+    const anchor = tr.getActiveAnchor() as Corner | null;
+    if (!anchor || !['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(anchor)) return newBox;
+    const s = selectedStickers[0];
+    const mm: Box = {
+      x: (newBox.x - stageX) / scale,
+      y: (newBox.y - stageY) / scale,
+      w: newBox.width / scale,
+      h: newBox.height / scale,
+    };
+    const snapped = snapResize(mm, anchor, doc.grid.spacingMm, s.lockAspect ? s.w / s.h : null);
+    return {
+      ...newBox,
+      x: stageX + snapped.x * scale,
+      y: stageY + snapped.y * scale,
+      width: snapped.w * scale,
+      height: snapped.h * scale,
+    };
+  };
+
+  const onTransformEnd = () => {
+    const boxes = readNodes();
+    const patches: StickerPatch[] = [];
+    for (const [id, b] of boxes) {
+      const n = nodeRefs.current.get(id)!;
+      n.scale({ x: 1, y: 1 });
+      patches.push({ id, x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    setLive(new Map());
+    onUpdate(patches);
+  };
+
+  // ---------- drop from library ----------
+  const onDrop = (e: React.DragEvent) => {
+    const assetId = e.dataTransfer.getData(ASSET_DRAG_TYPE);
+    if (!assetId) return;
+    e.preventDefault();
+    const stage = stageRef.current!;
+    stage.setPointersPositions(e.nativeEvent);
+    const p = stage.getPointerPosition();
+    if (!p) return;
+    onDropAsset(assetId, (p.x - stageX) / scale, (p.y - stageY) / scale);
+  };
+
+  // ---------- grid ----------
+  const gridLines = useMemo(() => {
+    if (!doc.grid.show) return [];
+    let step = doc.grid.spacingMm;
+    // Avoid drawing thousands of lines at tiny spacings / huge pages.
+    while (Math.max(pageW, pageH) / step > 300) step *= 2;
+    const lines: number[][] = [];
+    for (let x = step; x < pageW - 1e-6; x += step) lines.push([x, 0, x, pageH]);
+    for (let y = step; y < pageH - 1e-6; y += step) lines.push([0, y, pageW, y]);
+    return lines;
+  }, [doc.grid.show, doc.grid.spacingMm, pageW, pageH]);
+
+  const px = 1 / scale; // one screen pixel in mm
+  const m = doc.marginMm;
+
+  return (
+    <div
+      ref={containerRef}
+      className="center"
+      data-testid="canvas"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) e.preventDefault();
+      }}
+      onDrop={onDrop}
+    >
+      <Stage
+        ref={stageRef}
+        width={size.w}
+        height={size.h}
+        x={stageX}
+        y={stageY}
+        scaleX={scale}
+        scaleY={scale}
+        draggable
+        onWheel={onWheel}
+        onDragMove={(e) => {
+          if (e.target === e.target.getStage()) {
+            const st = e.target as Konva.Stage;
+            setPan({ x: st.x() - (size.w - pageW * scale) / 2, y: st.y() - (size.h - pageH * scale) / 2 });
+          }
+        }}
+        onMouseDown={(e) => {
+          if (e.target === e.target.getStage() || e.target.name() === 'page') onSelect([]);
+        }}
+      >
+        {/* Page, grid and margin guides (screen only, never exported). */}
+        <Layer>
+          <Rect name="page" x={0} y={0} width={pageW} height={pageH} fill="#fff" shadowColor="#000" shadowBlur={10 * px} shadowOpacity={0.2} />
+          {gridLines.map((l, i) => (
+            <Line key={i} points={l} stroke="#dde3ec" strokeWidth={1} strokeScaleEnabled={false} listening={false} />
+          ))}
+          {m > 0 && (
+            <Rect
+              x={m}
+              y={m}
+              width={Math.max(0, pageW - 2 * m)}
+              height={Math.max(0, pageH - 2 * m)}
+              stroke="#38bdf8"
+              strokeWidth={1}
+              dash={[6, 4]}
+              strokeScaleEnabled={false}
+              listening={false}
+            />
+          )}
+        </Layer>
+
+        {/* Stickers layer */}
+        <Layer visible={doc.layers.stickers}>
+          {doc.stickers.map((s) => {
+            const asset = assets.get(s.assetId);
+            const polys = outlines.get(s.id);
+            return (
+              <Group
+                key={s.id}
+                ref={(n) => {
+                  if (n) nodeRefs.current.set(s.id, n);
+                  else nodeRefs.current.delete(s.id);
+                }}
+                x={s.x}
+                y={s.y}
+                draggable
+                onMouseDown={(e) => handlePointerDown(s, e)}
+                onTouchStart={(e) => handlePointerDown(s, e)}
+                onDragStart={() => onDragStart(s)}
+                onDragMove={(e) => onDragMove(s, e)}
+                onDragEnd={onDragEnd}
+                onTransform={() => setLive(readNodes())}
+                onTransformEnd={onTransformEnd}
+              >
+                {s.cut?.whiteFill &&
+                  polys?.map((p, i) => <Line key={i} points={flat(p, 0, 0)} closed fill="#ffffff" listening={false} />)}
+                {/* Invisible hit area so transparent parts are still clickable. */}
+                <Rect width={s.w} height={s.h} fill="rgba(0,0,0,0.001)" />
+                {asset && images.get(asset.id) && (
+                  <KImage image={images.get(asset.id)} width={s.w} height={s.h} listening={false} />
+                )}
+              </Group>
+            );
+          })}
+        </Layer>
+
+        {/* Cut Lines layer: always drawn above stickers. */}
+        <Layer visible={doc.layers.cutLines} listening={false}>
+          {doc.stickers.map((s) => {
+            const polys = outlines.get(s.id);
+            if (!polys || !s.cut) return null;
+            const b = boxOf(s);
+            return polys.map((p, i) => (
+              <Line
+                key={s.id + i}
+                points={flat(p, b.x, b.y, b.w / s.w, b.h / s.h)}
+                closed
+                stroke={CUT_COLOR}
+                strokeWidth={1.25}
+                strokeScaleEnabled={false}
+              />
+            ));
+          })}
+        </Layer>
+
+        {/* Warnings overlay (screen only). */}
+        <Layer listening={false}>
+          {doc.stickers.map((s) => {
+            const tags: string[] = [];
+            if (warnings.offPage.has(s.id)) tags.push('Off the page');
+            else if (warnings.margin.has(s.id)) tags.push('In the margin');
+            if (warnings.gap.has(s.id)) tags.push('Too close');
+            if (warnings.lowDpi.has(s.id)) tags.push('Low resolution');
+            if (!tags.length) return null;
+            const b = boxOf(s);
+            const color = warnings.offPage.has(s.id) ? '#dc2626' : '#f59e0b';
+            const polys = s.cut ? outlines.get(s.id) : undefined;
+            return (
+              <Group key={s.id}>
+                {polys && polys.length ? (
+                  polys.map((p, i) => (
+                    <Line key={i} points={flat(p, b.x, b.y, b.w / s.w, b.h / s.h)} closed stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
+                  ))
+                ) : (
+                  <Rect x={b.x} y={b.y} width={b.w} height={b.h} stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
+                )}
+                <Text x={b.x} y={b.y - 16 * px} text={'⚠ ' + tags.join(' · ')} fontSize={11 * px} fill={color} fontStyle="bold" />
+              </Group>
+            );
+          })}
+        </Layer>
+
+        <Layer>
+          <Transformer
+            ref={trRef}
+            rotateEnabled={false}
+            keepRatio={keepRatio}
+            enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+            boundBoxFunc={boundBoxFunc}
+            ignoreStroke
+            flipEnabled={false}
+          />
+        </Layer>
+      </Stage>
+      <div className="canvas-hint">Scroll to zoom · drag empty space to pan</div>
+      <div className="canvas-tools">
+        <button aria-label="Zoom out" onClick={() => zoomAt(zoom / 1.25, size.w / 2, size.h / 2)}>−</button>
+        <span style={{ minWidth: 48, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
+        <button aria-label="Zoom in" onClick={() => zoomAt(zoom * 1.25, size.w / 2, size.h / 2)}>+</button>
+        <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit page</button>
+      </div>
+    </div>
+  );
+}

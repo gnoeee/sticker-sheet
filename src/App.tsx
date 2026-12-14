@@ -1,0 +1,311 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { CanvasView, type Warnings } from './components/CanvasView';
+import { Library } from './components/Library';
+import { PdfPagePicker } from './components/PdfPagePicker';
+import { CutLinePanel } from './components/CutLinePanel';
+import { outlineForSticker } from './lib/cutline';
+import { ExportDialog } from './components/ExportDialog';
+import { buildPdf, downloadBytes } from './lib/exportPdf';
+import { PAGE_SIZES } from './lib/units';
+import { LayersPanel } from './components/LayersPanel';
+import { SpacingPanel } from './components/SpacingPanel';
+import { StickerPanel } from './components/StickerPanel';
+import { findGapViolations, findMarginViolations, findOffPage, rectPolygon, translatePolygon, type Polygon, type Shape } from './lib/geometry';
+import { TopBar } from './components/TopBar';
+import { effectiveDpi, round } from './lib/units';
+import { assetsFromPdfPages, importFile, UserFacingError, type PendingPdf } from './lib/importers';
+import { historyReducer, initHistory, newId, pageDims } from './state/docReducer';
+import type { Asset, Sticker } from './state/types';
+
+export default function App() {
+  const [hist, dispatch] = useReducer(historyReducer, undefined, () => initHistory());
+  const doc = hist.present;
+  const [assetList, setAssetList] = useState<Asset[]>([]);
+  const assets = useMemo(() => new Map(assetList.map((a) => [a.id, a])), [assetList]);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [errors, setErrors] = useState<{ id: string; text: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [pdfQueue, setPdfQueue] = useState<PendingPdf[]>([]);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const addError = (text: string) => setErrors((e) => [...e, { id: newId('e'), text }]);
+
+  const onFiles = useCallback(async (files: File[]) => {
+    setBusy(true);
+    for (const f of files) {
+      try {
+        const r = await importFile(f);
+        if (r.type === 'assets') setAssetList((l) => [...l, ...r.assets]);
+        else setPdfQueue((q) => [...q, r.pdf]);
+      } catch (e) {
+        addError(e instanceof UserFacingError ? e.message : `"${f.name}" could not be opened.`);
+        if (!(e instanceof UserFacingError)) console.error(e);
+      }
+    }
+    setBusy(false);
+  }, []);
+
+  const placeAsset = (assetId: string, cx?: number, cy?: number) => {
+    const a = assets.get(assetId);
+    if (!a) return;
+    const { w: pw, h: ph } = pageDims(doc.page);
+    // Shrink to fit inside the printable area if the art is bigger than the page.
+    const maxW = Math.max(5, pw - 2 * doc.marginMm);
+    const maxH = Math.max(5, ph - 2 * doc.marginMm);
+    const s = Math.min(1, maxW / a.naturalW, maxH / a.naturalH);
+    const w = a.naturalW * s;
+    const h = a.naturalH * s;
+    const sticker: Sticker = {
+      id: newId('s'),
+      assetId,
+      x: (cx ?? pw / 2) - w / 2,
+      y: (cy ?? ph / 2) - h / 2,
+      w,
+      h,
+      lockAspect: true,
+      cut: null,
+    };
+    dispatch({ type: 'addStickers', stickers: [sticker] });
+    setSelection([sticker.id]);
+  };
+
+  // ---------- editing commands ----------
+  const selectedStickers = doc.stickers.filter((s) => selection.includes(s.id));
+
+  const duplicate = () => {
+    if (!selectedStickers.length) return;
+    const offset = doc.grid.snap ? doc.grid.spacingMm : 5;
+    const copies = selectedStickers.map((s) => ({ ...s, id: newId('s'), x: s.x + offset, y: s.y + offset, cut: s.cut ? { ...s.cut } : null }));
+    dispatch({ type: 'addStickers', stickers: copies });
+    setSelection(copies.map((c) => c.id));
+  };
+  const remove = () => {
+    if (!selection.length) return;
+    dispatch({ type: 'deleteStickers', ids: selection });
+    setSelection([]);
+  };
+  const nudge = (dx: number, dy: number) => {
+    if (!selectedStickers.length) return;
+    dispatch({ type: 'updateStickers', patches: selectedStickers.map((s) => ({ id: s.id, x: round(s.x + dx, 4), y: round(s.y + dy, 4) })) });
+  };
+
+  // Keep selection valid after undo/redo.
+  useEffect(() => {
+    const ids = new Set(doc.stickers.map((s) => s.id));
+    setSelection((sel) => (sel.every((id) => ids.has(id)) ? sel : sel.filter((id) => ids.has(id))));
+  }, [doc.stickers]);
+
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === 'z') {
+      e.preventDefault();
+      dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
+    } else if (mod && k === 'y') {
+      e.preventDefault();
+      dispatch({ type: 'redo' });
+    } else if (mod && k === 'd') {
+      e.preventDefault();
+      duplicate();
+    } else if (mod && k === 'a') {
+      e.preventDefault();
+      setSelection(doc.stickers.map((s) => s.id));
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (selection.length) {
+        e.preventDefault();
+        remove();
+      }
+    } else if (e.key === 'Escape') {
+      setSelection([]);
+    } else if (e.key.startsWith('Arrow') && selection.length) {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : doc.grid.spacingMm;
+      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (d) nudge(d[0], d[1]);
+    }
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => keyHandler.current(e);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  // ---------- warnings ----------
+  const lowDpi = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of doc.stickers) {
+      const a = assets.get(s.assetId);
+      if (a?.kind !== 'png' || !a.pixelW || !a.pixelH) continue;
+      const dpi = Math.min(effectiveDpi(a.pixelW, s.w), effectiveDpi(a.pixelH, s.h));
+      if (dpi < 300) m.set(s.id, dpi);
+    }
+    return m;
+  }, [doc.stickers, assets]);
+
+  /** Cut-line outlines in sticker-local mm (filled in by the die-cut step). */
+  const { outlines, cutNotes } = useMemo(() => {
+    const o = new Map<string, Polygon[]>();
+    const n = new Map<string, string>();
+    for (const s of doc.stickers) {
+      const r = outlineForSticker(s, assets.get(s.assetId));
+      if (!r) continue;
+      o.set(s.id, r.polys);
+      if (r.note) n.set(s.id, r.note);
+    }
+    return { outlines: o, cutNotes: n };
+  }, [doc.stickers, assets]);
+
+  const { w: pageW, h: pageH } = pageDims(doc.page);
+  const spacing = useMemo(() => {
+    // Measure between cut lines, or the artwork edge when a sticker has no cut line.
+    const shapes: Shape[] = doc.stickers.map((s) => {
+      const local = s.cut ? outlines.get(s.id) : undefined;
+      return {
+        id: s.id,
+        polys: local?.length ? local.map((p) => translatePolygon(p, s.x, s.y)) : [rectPolygon(s)],
+      };
+    });
+    const gapPairs = findGapViolations(shapes, doc.gapMm);
+    return {
+      gapPairs,
+      gap: new Set(gapPairs.flatMap((p) => [p.a, p.b])),
+      margin: new Set(findMarginViolations(shapes, pageW, pageH, doc.marginMm)),
+      offPage: new Set(findOffPage(shapes, pageW, pageH)),
+    };
+  }, [doc.stickers, doc.gapMm, doc.marginMm, outlines, pageW, pageH]);
+
+  const warnings: Warnings = useMemo(
+    () => ({ gap: spacing.gap, margin: spacing.margin, offPage: spacing.offPage, lowDpi: new Set(lowDpi.keys()) }),
+    [spacing, lowDpi],
+  );
+  const spacingWarningCount = new Set([...spacing.gap, ...spacing.margin, ...spacing.offPage]).size;
+
+  const messages = useMemo(() => {
+    const m = new Map<string, string[]>();
+    const add = (id: string, t: string) => m.set(id, [...(m.get(id) ?? []), t]);
+    for (const id of spacing.offPage) add(id, 'Part of this sticker is off the page and will not print.');
+    for (const id of spacing.margin) if (!spacing.offPage.has(id)) add(id, `This sticker is inside the ${doc.marginMm} mm page margin. Some printers can't print that close to the edge.`);
+    for (const p of spacing.gapPairs) {
+      const t = p.distance === 0 ? 'This sticker overlaps another one. Overlapping cut lines can cut into the other sticker.' : `This sticker is only ${p.distance.toFixed(1)} mm from another one (minimum ${doc.gapMm} mm).`;
+      add(p.a, t);
+      add(p.b, t);
+    }
+    for (const [id, dpi] of lowDpi) {
+      add(id, `This picture is only ${Math.round(dpi)} DPI at this size, so it may print blurry. Make it smaller or use a larger image (300 DPI or more).`);
+    }
+    return m;
+  }, [lowDpi, spacing, doc.marginMm, doc.gapMm]);
+
+  return (
+    <div
+      className="app"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files.length) {
+          e.preventDefault();
+          onFiles(Array.from(e.dataTransfer.files));
+        }
+      }}
+    >
+      <TopBar
+        doc={doc}
+        canUndo={hist.past.length > 0}
+        canRedo={hist.future.length > 0}
+        onPage={(page) => dispatch({ type: 'setPage', page })}
+        onGrid={(grid) => dispatch({ type: 'setGrid', grid })}
+        onUndo={() => dispatch({ type: 'undo' })}
+        onRedo={() => dispatch({ type: 'redo' })}
+        onExport={() => setExportOpen(true)}
+      />
+      <Library assets={assetList} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} />
+      <CanvasView
+        doc={doc}
+        assets={assets}
+        selection={selection}
+        outlines={outlines}
+        warnings={warnings}
+        onSelect={setSelection}
+        onUpdate={(patches) => dispatch({ type: 'updateStickers', patches })}
+        onDropAsset={(id, x, y) => placeAsset(id, x, y)}
+      />
+      <aside className="right">
+        <StickerPanel
+          selected={selectedStickers}
+          total={doc.stickers.length}
+          assets={assets}
+          messages={messages}
+          onUpdate={(patches) => dispatch({ type: 'updateStickers', patches })}
+          onDuplicate={duplicate}
+          onDelete={remove}
+          onReorder={(direction) => dispatch({ type: 'reorder', ids: selection, direction })}
+          onSelectAll={() => setSelection(doc.stickers.map((s) => s.id))}
+        />
+        <CutLinePanel
+          stickers={doc.stickers}
+          selected={selectedStickers}
+          notes={cutNotes}
+          onApply={(ids, cut) => dispatch({ type: 'applyCut', ids, cut })}
+        />
+        <SpacingPanel
+          marginMm={doc.marginMm}
+          gapMm={doc.gapMm}
+          onMargin={(value) => dispatch({ type: 'setMargin', value })}
+          onGap={(value) => dispatch({ type: 'setGap', value })}
+          warningCount={spacingWarningCount}
+        />
+        <LayersPanel layers={doc.layers} onChange={(layers) => dispatch({ type: 'setLayers', layers })} />
+      </aside>
+      {errors.length > 0 && (
+        <div className="errors" role="alert">
+          {errors.map((e) => (
+            <div key={e.id} className="msg error">
+              <span>{e.text}</span>
+              <button aria-label="Dismiss" onClick={() => setErrors((l) => l.filter((x) => x.id !== e.id))}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {exportOpen && (
+        <ExportDialog
+          pageLabel={doc.page.sizeId === 'custom' ? 'Custom' : PAGE_SIZES.find((p) => p.id === doc.page.sizeId)?.label.split(' (')[0] ?? doc.page.sizeId}
+          pageW={pageW}
+          pageH={pageH}
+          defaults={doc.layers}
+          stickerCount={doc.stickers.length}
+          cutCount={doc.stickers.filter((s) => s.cut).length}
+          warningCount={new Set([...messages.keys()]).size}
+          onCancel={() => setExportOpen(false)}
+          onExport={async (layers) => {
+            const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines });
+            downloadBytes(bytes, 'sticker-sheet.pdf');
+            setExportOpen(false);
+          }}
+        />
+      )}
+      {pdfQueue[0] && (
+        <PdfPagePicker
+          key={pdfQueue[0].name + pdfQueue.length}
+          pdf={pdfQueue[0]}
+          onCancel={() => setPdfQueue((q) => q.slice(1))}
+          onConfirm={async (pages) => {
+            const pdf = pdfQueue[0];
+            setPdfQueue((q) => q.slice(1));
+            setBusy(true);
+            try {
+              const list = await assetsFromPdfPages(pdf, pages);
+              setAssetList((l) => [...l, ...list]);
+            } catch {
+              addError(`Some pages of "${pdf.name}" could not be read.`);
+            }
+            setBusy(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}

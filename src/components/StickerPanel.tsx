@@ -1,0 +1,88 @@
+import type { StickerPatch } from '../state/docReducer';
+import type { Asset, Sticker } from '../state/types';
+import { NumberField } from './NumberField';
+
+interface Props {
+  selected: Sticker[];
+  total: number;
+  assets: Map<string, Asset>;
+  /** Plain-language warnings per sticker id. */
+  messages: Map<string, string[]>;
+  onUpdate: (patches: StickerPatch[]) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onReorder: (dir: 'forward' | 'backward') => void;
+  onSelectAll: () => void;
+}
+
+export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll }: Props) {
+  const one = selected.length === 1 ? selected[0] : null;
+  const asset = one ? assets.get(one.assetId) : undefined;
+
+  const setW = (w: number) => {
+    if (!one) return;
+    onUpdate([{ id: one.id, w, h: one.lockAspect ? (w * one.h) / one.w : one.h }]);
+  };
+  const setH = (h: number) => {
+    if (!one) return;
+    onUpdate([{ id: one.id, h, w: one.lockAspect ? (h * one.w) / one.h : one.w }]);
+  };
+
+  const warnList = selected.flatMap((s) => messages.get(s.id) ?? []);
+  const uniqueWarnings = [...new Set(warnList)];
+
+  return (
+    <div className="section" data-testid="sticker-panel">
+      <h2>Selected sticker</h2>
+      {selected.length === 0 && (
+        <>
+          <p className="hint">Click a sticker on the page to change it. Shift+click picks several.</p>
+          {total > 0 && (
+            <div className="row">
+              <button onClick={onSelectAll}>Select all stickers</button>
+            </div>
+          )}
+        </>
+      )}
+      {selected.length > 1 && <p>{selected.length} stickers selected</p>}
+      {one && (
+        <div key={one.id}>
+          <p className="hint" style={{ marginBottom: 6 }} title={asset?.name}>
+            {asset?.name}
+          </p>
+          <NumberField label="Width" value={one.w} min={1} max={2000} step={0.5} onCommit={setW} id="sticker-width" />
+          <NumberField label="Height" value={one.h} min={1} max={2000} step={0.5} onCommit={setH} id="sticker-height" />
+          <div className="row">
+            <label>
+              <input
+                type="checkbox"
+                checked={one.lockAspect}
+                onChange={(e) => onUpdate([{ id: one.id, lockAspect: e.target.checked }])}
+              />{' '}
+              Keep proportions
+            </label>
+          </div>
+          <p className="hint">Untick to stretch the picture freely.</p>
+          <NumberField label="From left" value={one.x} min={-2000} max={4000} step={0.5} onCommit={(x) => onUpdate([{ id: one.id, x }])} id="sticker-x" />
+          <NumberField label="From top" value={one.y} min={-2000} max={4000} step={0.5} onCommit={(y) => onUpdate([{ id: one.id, y }])} id="sticker-y" />
+        </div>
+      )}
+      {selected.length > 0 && (
+        <>
+          <div className="row">
+            <button onClick={onDuplicate} title="Ctrl+D">Duplicate</button>
+            <button onClick={onDelete} title="Delete key">Delete</button>
+          </div>
+          <div className="row">
+            <button onClick={() => onReorder('forward')} title="Put in front of the sticker above">Bring forward</button>
+            <button onClick={() => onReorder('backward')} title="Put behind the sticker below">Send backward</button>
+          </div>
+          <p className="hint">Arrow keys move by one grid step; Shift+arrow moves 0.5 mm.</p>
+          {uniqueWarnings.map((w) => (
+            <div key={w} className="msg warn">⚠ {w}</div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}

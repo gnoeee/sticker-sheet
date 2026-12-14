@@ -1,0 +1,85 @@
+:root {
+  --bg: #eef0f3;
+  --panel: #ffffff;
+  --border: #d9dde3;
+  --text: #1f2430;
+  --muted: #6b7280;
+  --accent: #2f6fed;
+  --warn: #b45309;
+  --warn-bg: #fff4e5;
+  --error: #b91c1c;
+  --error-bg: #fdecec;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body { background: var(--bg); }
+button, input, select { font: inherit; }
+button {
+  border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+input[type='number'], input[type='text'], select {
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; background: #fff;
+}
+input[type='number'] { width: 76px; }
+input.invalid { border-color: var(--error); }
+
+.app { display: grid; grid-template-rows: auto 1fr; grid-template-columns: 250px minmax(360px, 1fr) 310px; height: 100vh; min-width: 960px; }
+.topbar {
+  grid-column: 1 / 4; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.topbar .brand { font-weight: 700; margin-right: 6px; }
+.topbar .group { display: flex; align-items: center; gap: 6px; }
+.topbar .spacer { flex: 1; }
+.topbar .sep { width: 1px; align-self: stretch; background: var(--border); }
+.left, .right { background: var(--panel); overflow: auto; }
+.left { border-right: 1px solid var(--border); }
+.right { border-left: 1px solid var(--border); }
+.center { position: relative; overflow: hidden; }
+
+.section { padding: 12px; border-bottom: 1px solid var(--border); }
+.section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
+.hint { color: var(--muted); font-size: 12px; margin: 3px 0 0; }
+.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.row label.field { min-width: 110px; }
+.msg { border-radius: 6px; padding: 6px 8px; font-size: 13px; margin: 6px 0; }
+.msg.warn { background: var(--warn-bg); color: var(--warn); }
+.msg.error { background: var(--error-bg); color: var(--error); }
+.msg.info { background: #eaf1ff; color: #1e40af; }
+
+.dropzone {
+  border: 2px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer;
+}
+.dropzone.over { border-color: var(--accent); background: #eef3ff; }
+.library { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.asset {
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px; cursor: pointer; background:
+  repeating-conic-gradient(#f2f2f2 0% 25%, #fff 0% 50%) 50% / 12px 12px; text-align: center;
+}
+.asset:hover { border-color: var(--accent); }
+.asset img { width: 100%; height: 80px; object-fit: contain; display: block; pointer-events: none; }
+.asset .name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fffc; }
+
+.canvas-tools {
+  position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; background: #fffe; padding: 4px; border-radius: 8px;
+  border: 1px solid var(--border); align-items: center;
+}
+.canvas-hint { position: absolute; left: 10px; bottom: 10px; color: var(--muted); font-size: 12px; }
+
+.modal-bg { position: fixed; inset: 0; background: #0006; display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal { background: #fff; border-radius: 10px; padding: 18px; min-width: 360px; max-width: 720px; max-height: 85vh; overflow: auto; }
+.modal h3 { margin-top: 0; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.pages label { border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; cursor: pointer; }
+.pages img { width: 100%; height: 120px; object-fit: contain; display: block; }
+.layer { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.errors { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: 520px; }
+.errors .msg { display: flex; gap: 10px; justify-content: space-between; box-shadow: 0 2px 8px #0002; }

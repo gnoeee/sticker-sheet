@@ -1,0 +1,221 @@
+// PDF export. Writes the page at exactly the chosen size (1 mm = 72/25.4 pt):
+//  - "Stickers" and "Cut Lines" as real optional content groups (OCGs)
+//  - SVG and PDF art as vector Form XObjects, PNG at original resolution
+//  - cut lines as 0.25 pt vector strokes in a Separation colour "CutContour",
+//    magenta alternate, overprinted.
+// pdf-lib has no layer API, so the OCGs, colour space and content stream are
+// written with its low-level objects.
+
+import {
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFOperator,
+  PDFString,
+  type PDFDict,
+  type PDFOperatorNames,
+  type PDFRef,
+} from 'pdf-lib';
+import { pageDims } from '../state/docReducer';
+import type { Asset, DocState } from '../state/types';
+import type { Polygon } from './geometry';
+import { mmToPt } from './units';
+
+export interface ExportOptions {
+  includeStickers: boolean;
+  includeCutLines: boolean;
+}
+
+export const CUT_SPOT_NAME = 'CutContour';
+export const CUT_STROKE_PT = 0.25;
+
+const op = (name: string, ...args: (PDFName | PDFNumber)[]) => PDFOperator.of(name as PDFOperatorNames, args);
+const num = (v: number) => PDFNumber.of(Math.round(v * 10000) / 10000);
+/** Placement matrices need more precision: scale factors multiply large sizes. */
+const numFine = (v: number) => PDFNumber.of(Math.round(v * 1e8) / 1e8);
+
+/** Convert SVG text to a one-page vector PDF with jsPDF + svg2pdf.js. */
+async function svgToPdfBytes(svgText: string, wPt: number, hPt: number): Promise<Uint8Array> {
+  const [{ jsPDF }] = await Promise.all([import('jspdf'), import('svg2pdf.js')]);
+  const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
+  // svg2pdf reads computed styles, so the SVG must be in the document while converting.
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none';
+  const el = document.importNode(parsed, true);
+  holder.appendChild(el);
+  document.body.appendChild(holder);
+  try {
+    const doc = new jsPDF({ unit: 'pt', format: [wPt, hPt], orientation: wPt > hPt ? 'landscape' : 'portrait', compress: true });
+    await doc.svg(el, { x: 0, y: 0, width: wPt, height: hPt });
+    return new Uint8Array(doc.output('arraybuffer'));
+  } finally {
+    holder.remove();
+  }
+}
+
+interface ArtXObject {
+  ref: PDFRef;
+  /** Size of the XObject's own drawing space (1×1 for images). */
+  bw: number;
+  bh: number;
+  /** Page rotation of an imported PDF page (clockwise degrees). */
+  rotate: number;
+}
+
+/** Matrix that maps an XObject's (0,0)-(bw,bh) space onto the target rectangle. */
+function placementMatrix(a: ArtXObject, x: number, y: number, W: number, H: number): number[] {
+  const { bw, bh } = a;
+  switch (((a.rotate % 360) + 360) % 360) {
+    case 90:
+      return [0, -H / bw, W / bh, 0, x, y + H];
+    case 180:
+      return [-W / bw, 0, 0, -H / bh, x + W, y + H];
+    case 270:
+      return [0, H / bw, -W / bh, 0, x + W, y];
+    default:
+      return [W / bw, 0, 0, H / bh, x, y];
+  }
+}
+
+export async function buildPdf(
+  doc: DocState,
+  assets: Map<string, Asset>,
+  outlines: Map<string, Polygon[]>,
+  opts: ExportOptions,
+): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle('Sticker sheet');
+  pdf.setCreator('Sticker Sheet Maker');
+  const ctx = pdf.context;
+  const { w, h } = pageDims(doc.page);
+  const pageH = mmToPt(h);
+  const page = pdf.addPage([mmToPt(w), pageH]);
+  const resources = page.node.normalizedEntries().Resources as PDFDict;
+
+  // ---- Optional content groups (layers) ----
+  const properties = ctx.obj({});
+  const ocgRefs: PDFRef[] = [];
+  const addOcg = (name: string, key: string) => {
+    const ref = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of(name), Intent: 'View' }));
+    properties.set(PDFName.of(key), ref);
+    ocgRefs.push(ref);
+  };
+  if (opts.includeStickers) addOcg('Stickers', 'OCStickers');
+  if (opts.includeCutLines) addOcg('Cut Lines', 'OCCutLines');
+  if (ocgRefs.length) {
+    resources.set(PDFName.of('Properties'), properties);
+    pdf.catalog.set(
+      PDFName.of('OCProperties'),
+      ctx.obj({
+        OCGs: ocgRefs,
+        D: { Name: PDFString.of('Layers'), Order: ocgRefs, ON: ocgRefs, OFF: [], BaseState: 'ON' },
+      }),
+    );
+  }
+
+  const ops: PDFOperator[] = [];
+  const toPt = (xMm: number, yMm: number) => [mmToPt(xMm), pageH - mmToPt(yMm)];
+  const pathOps = (poly: Polygon, dx: number, dy: number) => {
+    poly.forEach((p, i) => {
+      const [x, y] = toPt(dx + p.x, dy + p.y);
+      ops.push(op(i === 0 ? 'm' : 'l', num(x), num(y)));
+    });
+    ops.push(op('h'));
+  };
+
+  // ---- Stickers layer ----
+  if (opts.includeStickers) {
+    const art = new Map<string, ArtXObject>();
+    const loadedPdfs = new Map<Uint8Array, PDFDocument>();
+    const getArt = async (a: Asset): Promise<ArtXObject> => {
+      const cached = art.get(a.id);
+      if (cached) return cached;
+      let x: ArtXObject;
+      if (a.kind === 'png') {
+        // Embeds the original file: full resolution, no resampling.
+        const img = await pdf.embedPng(a.bytes);
+        x = { ref: img.ref, bw: 1, bh: 1, rotate: 0 };
+      } else {
+        let src: PDFDocument;
+        let index = 0;
+        if (a.kind === 'pdf') {
+          src = loadedPdfs.get(a.bytes) ?? (await PDFDocument.load(a.bytes));
+          loadedPdfs.set(a.bytes, src);
+          index = a.pageIndex ?? 0;
+        } else {
+          const svgPdf = await svgToPdfBytes(new TextDecoder().decode(a.bytes), mmToPt(a.naturalW), mmToPt(a.naturalH));
+          src = await PDFDocument.load(svgPdf);
+        }
+        const srcPage = src.getPage(index);
+        const cb = srcPage.getCropBox();
+        const emb = await pdf.embedPage(srcPage, { left: cb.x, bottom: cb.y, right: cb.x + cb.width, top: cb.y + cb.height });
+        x = { ref: emb.ref, bw: cb.width, bh: cb.height, rotate: srcPage.getRotation().angle };
+      }
+      art.set(a.id, x);
+      return x;
+    };
+
+    ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCStickers')));
+    for (const s of doc.stickers) {
+      const asset = assets.get(s.assetId);
+      if (!asset) continue;
+      const polys = s.cut ? outlines.get(s.id) : undefined;
+      if (s.cut?.whiteFill && polys?.length) {
+        ops.push(op('q'), op('rg', num(1), num(1), num(1)));
+        for (const p of polys) pathOps(p, s.x, s.y);
+        ops.push(op('f'), op('Q'));
+      }
+      const x = await getArt(asset);
+      const name = page.node.newXObject(asset.kind === 'png' ? 'Im' : 'Art', x.ref);
+      const [px, pyTop] = toPt(s.x, s.y);
+      const W = mmToPt(s.w);
+      const H = mmToPt(s.h);
+      const m = placementMatrix(x, px, pyTop - H, W, H);
+      ops.push(op('q'), op('cm', ...m.map(numFine)), op('Do', name), op('Q'));
+    }
+    ops.push(op('EMC'));
+  }
+
+  // ---- Cut Lines layer (drawn last, so always on top) ----
+  const cutStickers = doc.stickers.filter((s) => s.cut && outlines.get(s.id)?.length);
+  if (opts.includeCutLines) {
+    // Separation colour space: tint 1 = 100% magenta as the on-screen preview.
+    const tint = ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 1, 0, 0], N: 1 });
+    const sep = ctx.register(ctx.obj(['Separation', CUT_SPOT_NAME, 'DeviceCMYK', tint]));
+    resources.set(PDFName.of('ColorSpace'), ctx.obj({ CS_Cut: sep }));
+    const gs = ctx.register(ctx.obj({ Type: 'ExtGState', OP: true, op: true, OPM: 1 }));
+    const ext = resources.lookup(PDFName.of('ExtGState'));
+    if (ext && 'set' in (ext as PDFDict)) (ext as PDFDict).set(PDFName.of('GS_Cut'), gs);
+    else resources.set(PDFName.of('ExtGState'), ctx.obj({ GS_Cut: gs }));
+
+    ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCCutLines')));
+    if (cutStickers.length) {
+      ops.push(
+        op('q'),
+        op('gs', PDFName.of('GS_Cut')),
+        op('CS', PDFName.of('CS_Cut')),
+        op('SCN', num(1)),
+        op('w', num(CUT_STROKE_PT)),
+        op('J', num(1)),
+        op('j', num(1)),
+      );
+      for (const s of cutStickers) for (const p of outlines.get(s.id)!) pathOps(p, s.x, s.y);
+      ops.push(op('S'), op('Q'));
+    }
+    ops.push(op('EMC'));
+  }
+
+  page.pushOperators(...ops);
+  return pdf.save();
+}
+
+export function downloadBytes(bytes: Uint8Array, filename: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

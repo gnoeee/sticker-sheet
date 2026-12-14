@@ -1,0 +1,99 @@
+// Document model. Every length is in millimetres.
+
+export type Orientation = 'portrait' | 'landscape';
+
+export interface PageSetup {
+  /** One of PAGE_SIZES ids, or 'custom'. */
+  sizeId: string;
+  /** Portrait (unrotated) dimensions in mm. */
+  baseW: number;
+  baseH: number;
+  orientation: Orientation;
+}
+
+export type PresetShape = 'circle' | 'oval' | 'square' | 'rectangle' | 'rounded';
+
+export interface CutSettings {
+  mode: 'contour' | 'preset';
+  /** Contour mode: distance from artwork edge to cut line. */
+  offsetMm: number;
+  /** Contour mode: 0 (follow every detail) … 100 (very smooth). */
+  smoothness: number;
+  /** Preset mode. */
+  shape: PresetShape;
+  paddingMm: number;
+  cornerRadiusMm: number;
+  /** Fill the space between artwork and cut line with white. */
+  whiteFill: boolean;
+}
+
+export interface Sticker {
+  id: string;
+  assetId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lockAspect: boolean;
+  cut: CutSettings | null;
+}
+
+export interface GridSettings {
+  spacingMm: number;
+  show: boolean;
+  snap: boolean;
+}
+
+export interface LayerVisibility {
+  stickers: boolean;
+  cutLines: boolean;
+}
+
+export interface DocState {
+  page: PageSetup;
+  marginMm: number;
+  gapMm: number;
+  grid: GridSettings;
+  /** Array order is stacking order: last item is on top. */
+  stickers: Sticker[];
+  layers: LayerVisibility;
+}
+
+export type AssetKind = 'png' | 'svg' | 'pdf';
+
+export interface AlphaMask {
+  width: number;
+  height: number;
+  /** One byte of alpha (0–255) per pixel, row-major. */
+  data: Uint8Array;
+}
+
+export interface Asset {
+  id: string;
+  name: string;
+  kind: AssetKind;
+  /** PNG: original file. PDF: whole original file. SVG: sanitized SVG as UTF-8. */
+  bytes: Uint8Array;
+  /** PDF only: zero-based page index. */
+  pageIndex?: number;
+  /** URL of an image used for on-screen preview. */
+  previewUrl: string;
+  /** Size the artwork has when first placed, in mm. */
+  naturalW: number;
+  naturalH: number;
+  /** PNG only: pixel dimensions (for the 300 DPI check). */
+  pixelW?: number;
+  pixelH?: number;
+  mask: AlphaMask;
+  hasTransparency: boolean;
+}
+
+export const DEFAULT_CUT: CutSettings = {
+  mode: 'contour',
+  offsetMm: 2,
+  smoothness: 40,
+  shape: 'rounded',
+  paddingMm: 2,
+  cornerRadiusMm: 3,
+  whiteFill: false,
+};
