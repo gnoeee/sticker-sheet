@@ -107,8 +107,8 @@ const CACHE_MAX = 400;
 
 export function outlineForSticker(s: Sticker, asset: Asset | undefined): OutlineResult | null {
   if (!s.cut || !asset) return null;
-  // Fill settings don't change the outline, so leave them out of the cache key.
-  const { fill: _fill, fillColor: _fillColor, ...shapeSettings } = s.cut;
+  // Fill and bleed settings don't change the outline, so leave them out of the cache key.
+  const { fill: _fill, fillColor: _fillColor, bleedMm: _bleed, ...shapeSettings } = s.cut;
   const key = [asset.id, s.w.toFixed(3), s.h.toFixed(3), JSON.stringify(shapeSettings)].join('|');
   let r = cache.get(key);
   if (!r) {

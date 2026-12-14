@@ -8,6 +8,7 @@ import { pageDims } from '../state/docReducer';
 import { isRaster } from '../state/types';
 import { renderPdfToCanvas } from './importers';
 import { sheetCutPolygon } from './cutline';
+import type { BleedImage } from './bleed';
 
 /** Largest canvas we try to make (browsers refuse much bigger ones). */
 const MAX_SIDE_PX = 16000;
@@ -80,6 +81,7 @@ export async function renderPrintPng(
   assets: Map<string, Asset>,
   outlines: Map<string, Polygon[]>,
   dpi: number,
+  extras: { fills?: Map<string, Polygon[]>; bleeds?: Map<string, BleedImage> } = {},
 ): Promise<Uint8Array> {
   const { w, h } = pageDims(doc.page);
   const pxPerMm = dpi / 25.4;
@@ -94,7 +96,7 @@ export async function renderPrintPng(
   for (const s of doc.stickers) {
     const a = assets.get(s.assetId);
     if (!a) continue;
-    const polys = s.cut ? outlines.get(s.id) : undefined;
+    const polys = s.cut ? (extras.fills?.get(s.id) ?? outlines.get(s.id)) : undefined;
     // Draw in the sticker's own coordinates, turned around its centre.
     ctx.save();
     ctx.translate(s.x + s.w / 2, s.y + s.h / 2);
@@ -107,6 +109,8 @@ export async function renderPrintPng(
       ctx.fillStyle = s.cut.fillColor;
       ctx.fill('nonzero');
     }
+    const bleed = extras.bleeds?.get(s.id);
+    if (bleed) ctx.drawImage(await loadImage(bleed.url), bleed.box.x, bleed.box.y, bleed.box.w, bleed.box.h);
     const targetPx = Math.max(s.w, s.h) * pxPerMm;
     if (a.kind === 'pdf') {
       // Re-render the page at the size it prints, so it stays sharp.

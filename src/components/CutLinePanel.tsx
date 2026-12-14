@@ -137,6 +137,21 @@ export function CutLinePanel({ stickers, selected, notes, onApply }: Props) {
       <p className="hint">Fills the space between artwork and cut line with a colour.</p>
       {cut.fill && <FillColour value={cut.fillColor} onPreview={(c) => change({ fillColor: c }, false)} onCommit={(c) => change({ fillColor: c })} />}
 
+      <NumberField
+        id="cut-bleed"
+        label="Bleed"
+        value={cut.bleedMm ?? 0}
+        min={0}
+        max={5}
+        step={0.25}
+        onCommit={(v) => change({ bleedMm: v })}
+        hint={
+          cut.fill
+            ? 'The fill colour reaches this far past the cut line, so a slightly off cut leaves no white edge. 0 = off.'
+            : 'The colours at the edge of your artwork are stretched this far past the cut line, so a slightly off cut leaves no white edge. 0 = off.'
+        }
+      />
+
       <div className="row">
         <button className="primary" disabled={!targets.length} onClick={() => onApply(targets.map((s) => s.id), cut)}>
           {allHaveCut ? 'Update cut lines' : 'Add cut lines'}

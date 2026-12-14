@@ -27,6 +27,8 @@ export interface CutSettings {
   fill: boolean;
   /** Fill colour as #rrggbb. */
   fillColor: string;
+  /** Print colour this far past the cut line (0 = off). */
+  bleedMm: number;
 }
 
 export interface Sticker {
@@ -115,4 +117,5 @@ export const DEFAULT_CUT: CutSettings = {
   cornerRadiusMm: 3,
   fill: false,
   fillColor: '#ffffff',
+  bleedMm: 0,
 };

@@ -7,6 +7,7 @@ import { sheetCutPolygon } from '../lib/cutline';
 import type { StickerPatch } from '../state/docReducer';
 import type { Asset, DocState, Sticker } from '../state/types';
 import { Rulers } from './Rulers';
+import type { BleedImage } from '../lib/bleed';
 
 export interface Warnings {
   gap: Set<string>;
@@ -20,6 +21,9 @@ interface Props {
   assets: Map<string, Asset>;
   selection: string[];
   outlines: Map<string, Polygon[]>;
+  /** Fill shapes that differ from the cut line (bleed). */
+  fills: Map<string, Polygon[]>;
+  bleeds: Map<string, BleedImage>;
   warnings: Warnings;
   onSelect: (ids: string[]) => void;
   onUpdate: (patches: StickerPatch[]) => void;
@@ -45,13 +49,29 @@ function useImages(assets: Map<string, Asset>) {
   return cache.current;
 }
 
+/** Images by URL (bleed pictures), loaded once. */
+function useUrlImages(urls: string[]) {
+  const cache = useRef(new Map<string, HTMLImageElement>());
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    for (const u of urls) {
+      if (cache.current.has(u)) continue;
+      const img = new window.Image();
+      img.onload = () => setTick((t) => t + 1);
+      img.src = u;
+      cache.current.set(u, img);
+    }
+  }, [urls.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  return cache.current;
+}
+
 function flat(poly: Polygon, dx: number, dy: number, sx = 1, sy = 1): number[] {
   const out: number[] = [];
   for (const p of poly) out.push(dx + p.x * sx, dy + p.y * sy);
   return out;
 }
 
-export function CanvasView({ doc, assets, selection, outlines, warnings, onSelect, onUpdate, onDropAsset }: Props) {
+export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, warnings, onSelect, onUpdate, onDropAsset }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -68,6 +88,7 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   };
   const dragStart = useRef<Map<string, { x: number; y: number }>>(new Map());
   const images = useImages(assets);
+  const bleedImages = useUrlImages([...bleeds.values()].map((b) => b.url));
 
   const { w: pageW, h: pageH } = pageDims(doc.page);
   const fit = Math.max(0.05, Math.min((size.w - PADDING_PX * 2) / pageW, (size.h - PADDING_PX * 2) / pageH));
@@ -345,7 +366,12 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
                 onTransformEnd={onTransformEnd}
               >
                 {s.cut?.fill &&
-                  polys?.map((p, i) => <Line key={i} points={flat(p, 0, 0)} closed fill={s.cut!.fillColor} listening={false} />)}
+                  (fills.get(s.id) ?? polys)?.map((p, i) => <Line key={i} points={flat(p, 0, 0)} closed fill={s.cut!.fillColor} listening={false} />)}
+                {(() => {
+                  const b = bleeds.get(s.id);
+                  const img = b && bleedImages.get(b.url);
+                  return b && img?.complete ? <KImage image={img} x={b.box.x} y={b.box.y} width={b.box.w} height={b.box.h} listening={false} /> : null;
+                })()}
                 {/* Invisible hit area so transparent parts are still clickable. */}
                 <Rect width={s.w} height={s.h} fill="rgba(0,0,0,0.001)" />
                 {asset && images.get(asset.id) && (

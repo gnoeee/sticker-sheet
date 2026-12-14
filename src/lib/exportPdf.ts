@@ -19,13 +19,30 @@ import {
 import { pageDims } from '../state/docReducer';
 import { isRaster, type Asset, type DocState } from '../state/types';
 import { hexToRgb01 } from './color';
-import { placePolygon, type Placement, type Polygon } from './geometry';
+import { placePolygon, toPage, type Placement, type Polygon } from './geometry';
+import type { BleedImage } from './bleed';
 import { sheetCutPolygon } from './cutline';
 import { mmToPt } from './units';
 
 export interface ExportOptions {
   includeStickers: boolean;
   includeCutLines: boolean;
+  /** Background fill shapes per sticker when they differ from the cut line (bleed). */
+  fills?: Map<string, Polygon[]>;
+  /** Bleed pictures (stretched edge colours) per sticker, drawn under the artwork. */
+  bleeds?: Map<string, BleedImage>;
+}
+
+/** `cm` matrix that maps an image's unit square onto a sticker-local rectangle on the page (follows turns). */
+function localRectMatrix(s: Placement, r: { x: number; y: number; w: number; h: number }, pageH: number): number[] {
+  const pt = (x: number, y: number) => {
+    const p = toPage(s, { x, y });
+    return [mmToPt(p.x), pageH - mmToPt(p.y)];
+  };
+  const [ax, ay] = pt(r.x, r.y + r.h); // image bottom-left
+  const [ux, uy] = pt(r.x + r.w, r.y + r.h);
+  const [vx, vy] = pt(r.x, r.y);
+  return [ux - ax, uy - ay, vx - ax, vy - ay, ax, ay];
 }
 
 export const CUT_SPOT_NAME = 'CutContour';
@@ -162,12 +179,18 @@ export async function buildPdf(
     for (const s of doc.stickers) {
       const asset = assets.get(s.assetId);
       if (!asset) continue;
-      const polys = s.cut ? outlines.get(s.id) : undefined;
+      const polys = s.cut ? (opts.fills?.get(s.id) ?? outlines.get(s.id)) : undefined;
       if (s.cut?.fill && polys?.length) {
         const [r, g, b] = hexToRgb01(s.cut.fillColor);
         ops.push(op('q'), op('rg', num(r), num(g), num(b)));
         for (const p of polys) pathOps(p, s);
         ops.push(op('f'), op('Q'));
+      }
+      const bleed = opts.bleeds?.get(s.id);
+      if (bleed) {
+        const img = await pdf.embedPng(bleed.bytes);
+        const bn = page.node.newXObject('Bleed', img.ref);
+        ops.push(op('q'), op('cm', ...localRectMatrix(s, bleed.box, pageH).map(numFine)), op('Do', bn), op('Q'));
       }
       const x = await getArt(asset);
       const name = page.node.newXObject(isRaster(asset.kind) ? 'Im' : 'Art', x.ref);

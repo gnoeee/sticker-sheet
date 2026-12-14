@@ -257,3 +257,51 @@ test('sheet cut: a rounded cut line around the sheet, in the PDF, with a warning
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByLabel('Cut around the whole sheet')).toBeChecked();
 });
+
+test('bleed: colour reaches past the cut line in the PDF and the print picture', async ({ page }) => {
+  await page.goto('./');
+  // A picture with no see-through background: its cut line is a rounded rectangle 2 mm outside it.
+  await page.getByTestId('file-input').setInputFiles([fx('opaque.png')]);
+  await page.getByTestId('library-item').first().click();
+  await setField(page, 'sticker-width', 40);
+  await setField(page, 'sticker-x', 50);
+  await setField(page, 'sticker-y', 50);
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+  const h = Number(await page.locator('#sticker-height').inputValue());
+
+  /** Alpha of the print picture 2.5 mm left of the artwork: between the cut line (2 mm) and 1 mm bleed (3 mm). */
+  const alphaOutsideCut = async () => {
+    await page.getByRole('button', { name: 'Export PDF' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+    await dialog.getByLabel('Cricut or Silhouette').check();
+    await dialog.getByLabel('Cut lines (SVG)').uncheck();
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download files' }).click()]);
+    const b64 = readFileSync(await download.path()).toString('base64');
+    return page.evaluate(
+      async ([data, y]) => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + data;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const px = (mm: number) => Math.round((mm / 25.4) * 300);
+        return ctx.getImageData(px(47.5), px(y), 1, 1).data[3];
+      },
+      [b64, 50 + h / 2] as const,
+    );
+  };
+
+  expect(await alphaOutsideCut()).toBe(0);
+  await setField(page, 'cut-bleed', 1);
+  expect(await alphaOutsideCut()).toBe(255);
+
+  // The PDF gets the bleed picture underneath the artwork, on the Stickers layer.
+  const report = await inspectPdf(readFileSync(await exportPdf(page, 'bleed.pdf')));
+  const images = report.placements.filter((p) => p.kind === 'bitmap');
+  expect(images).toHaveLength(2);
+  expect(images[0].widthMm).toBeGreaterThan(images[1].widthMm + 5); // bleed is bigger and drawn first
+  expect(images.every((p) => p.layer === 'Stickers')).toBe(true);
+});

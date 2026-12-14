@@ -4,6 +4,7 @@ import { Library } from './components/Library';
 import { PdfPagePicker } from './components/PdfPagePicker';
 import { CutLinePanel } from './components/CutLinePanel';
 import { outlineForSticker, sheetCutPolygon } from './lib/cutline';
+import { bleedImageFor, bleedOutline, type BleedImage } from './lib/bleed';
 import { SheetCutPanel } from './components/SheetCutPanel';
 import { BackgroundDialog } from './components/BackgroundDialog';
 import { ExportDialog } from './components/ExportDialog';
@@ -312,6 +313,37 @@ export default function App() {
     return { outlines: o, cutNotes: n };
   }, [doc.stickers, assets]);
 
+  /** Background fill shapes that reach past the cut line because of bleed. */
+  const fills = useMemo(() => {
+    const m = new Map<string, Polygon[]>();
+    for (const s of doc.stickers) {
+      if (!s.cut?.fill) continue;
+      const grown = bleedOutline(s, assets.get(s.assetId));
+      if (grown?.length) m.set(s.id, grown);
+    }
+    return m;
+  }, [doc.stickers, assets]);
+
+  /** Stretched edge colours (bleed without a fill). Made in the background. */
+  const [bleeds, setBleeds] = useState<Map<string, BleedImage>>(new Map());
+  const collectBleeds = useCallback(async (stickers: Sticker[]) => {
+    const m = new Map<string, BleedImage>();
+    await Promise.all(
+      stickers.map(async (s) => {
+        const b = await bleedImageFor(s, assets.get(s.assetId));
+        if (b) m.set(s.id, b);
+      }),
+    );
+    return m;
+  }, [assets]);
+  useEffect(() => {
+    let cancelled = false;
+    collectBleeds(doc.stickers).then((m) => !cancelled && setBleeds(m));
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.stickers, collectBleeds]);
+
   const { w: pageW, h: pageH } = pageDims(doc.page);
   const spacing = useMemo(() => {
     // Measure between cut lines, or the artwork edge when a sticker has no cut line.
@@ -392,6 +424,8 @@ export default function App() {
         assets={assets}
         selection={selection}
         outlines={outlines}
+        fills={fills}
+        bleeds={bleeds}
         warnings={warnings}
         onSelect={setSelection}
         onUpdate={(patches) => dispatch({ type: 'updateStickers', patches })}
@@ -466,11 +500,12 @@ export default function App() {
           contentSize={contentBounds(doc, outlines)}
           onCancel={() => setExportOpen(false)}
           onExport={async (format, layers) => {
+            const extras = { fills, bleeds: await collectBleeds(doc.stickers) };
             if (format === 'pdf') {
-              const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines });
+              const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, ...extras });
               downloadBytes(bytes, 'sticker-sheet.pdf');
             } else {
-              if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc)), 'sticker-sheet-print.png', 'image/png');
+              if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc), extras), 'sticker-sheet-print.png', 'image/png');
               if (layers.cutLines) {
                 if (layers.stickers) await new Promise((r) => setTimeout(r, 400)); // browsers may block two downloads at once
                 downloadBytes(new TextEncoder().encode(buildCutSvg(doc, outlines)), 'sticker-sheet-cut.svg', 'image/svg+xml');
