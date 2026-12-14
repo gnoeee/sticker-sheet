@@ -96,6 +96,7 @@ export function normalizeDoc(d: unknown): DocState {
     page: { ...initialDoc.page, ...(doc.page ?? {}) },
     grid: { ...initialDoc.grid, ...(doc.grid ?? {}) },
     layers: { ...initialDoc.layers, ...(doc.layers ?? {}) },
+    sheetCut: { ...initialDoc.sheetCut!, ...(doc.sheetCut ?? {}) },
     stickers: stickers
       .filter((s): s is Sticker => !!s && typeof s.id === 'string' && typeof s.assetId === 'string')
       .map((s) => {

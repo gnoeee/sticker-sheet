@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
 import { boundsOf, normalizeRotation, placedRect, snapResize, snapValue, type Box, type Corner, type Placement, type Polygon } from '../lib/geometry';
 import { pageDims } from '../state/docReducer';
+import { sheetCutPolygon } from '../lib/cutline';
 import type { StickerPatch } from '../state/docReducer';
 import type { Asset, DocState, Sticker } from '../state/types';
 import { Rulers } from './Rulers';
@@ -357,6 +358,10 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
 
         {/* Cut Lines layer: always drawn above stickers. */}
         <Layer visible={doc.layers.cutLines} listening={false}>
+          {(() => {
+            const sheet = sheetCutPolygon(doc.sheetCut, pageW, pageH);
+            return sheet && <Line points={flat(sheet, 0, 0)} closed stroke={CUT_COLOR} strokeWidth={1.25} strokeScaleEnabled={false} />;
+          })()}
           {doc.stickers.map((s) => {
             const polys = outlines.get(s.id);
             if (!polys || !s.cut) return null;

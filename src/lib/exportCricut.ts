@@ -7,6 +7,7 @@ import type { Asset, DocState } from '../state/types';
 import { pageDims } from '../state/docReducer';
 import { isRaster } from '../state/types';
 import { renderPdfToCanvas } from './importers';
+import { sheetCutPolygon } from './cutline';
 
 /** Largest canvas we try to make (browsers refuse much bigger ones). */
 const MAX_SIDE_PX = 16000;
@@ -33,6 +34,8 @@ export function buildCutSvg(doc: DocState, outlines: Map<string, Polygon[]>): st
       .join(' ');
     if (d) paths.push(`    <path id="cut-${s.id}" d="${d}"/>`);
   }
+  const sheet = sheetCutPolygon(doc.sheetCut, w, h);
+  if (sheet) paths.push(`    <path id="sheet-cut" d="M${sheet.map((pt) => `${f(pt.x)} ${f(pt.y)}`).join(' L')} Z"/>`);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">`,
@@ -56,8 +59,10 @@ export function printDpi(doc: DocState, wanted = 300): number {
 
 /** Smallest box around everything that prints or cuts, in page mm. */
 export function contentBounds(doc: DocState, outlines: Map<string, Polygon[]>) {
-  if (!doc.stickers.length) return null;
-  return boundsOf(doc.stickers.flatMap((s) => [placedRect(s), ...((s.cut ? outlines.get(s.id) : undefined) ?? []).map((p) => placePolygon(p, s))]));
+  const { w, h } = pageDims(doc.page);
+  const sheet = sheetCutPolygon(doc.sheetCut, w, h);
+  if (!doc.stickers.length && !sheet) return null;
+  return boundsOf([...(sheet ? [sheet] : []), ...doc.stickers.flatMap((s) => [placedRect(s), ...((s.cut ? outlines.get(s.id) : undefined) ?? []).map((p) => placePolygon(p, s))])]);
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {

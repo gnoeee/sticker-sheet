@@ -1,5 +1,5 @@
 // Builds the cut line for a sticker, in sticker-local mm (0,0 = artwork top-left).
-import type { Asset, CutSettings, PresetShape, Sticker } from '../state/types';
+import type { Asset, CutSettings, PresetShape, SheetCut, Sticker } from '../state/types';
 import { traceContour, type MaskLike } from './contour';
 import type { Polygon } from './geometry';
 
@@ -40,6 +40,15 @@ export function roundedRect(x: number, y: number, w: number, h: number, radius: 
 }
 
 /** Preset cut shapes around a w×h artwork box. */
+/** The cut line around the whole sheet, in page mm, or null when it is off. */
+export function sheetCutPolygon(sheet: SheetCut | undefined, pageW: number, pageH: number): Polygon | null {
+  if (!sheet?.enabled) return null;
+  const w = pageW - 2 * sheet.insetMm;
+  const h = pageH - 2 * sheet.insetMm;
+  if (w <= 1 || h <= 1) return null;
+  return roundedRect(sheet.insetMm, sheet.insetMm, w, h, Math.max(0, Math.min(sheet.radiusMm, w / 2, h / 2)));
+}
+
 export function presetOutline(shape: PresetShape, w: number, h: number, padding: number, cornerRadius: number): Polygon {
   const cx = w / 2,
     cy = h / 2;

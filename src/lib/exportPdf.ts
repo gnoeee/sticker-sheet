@@ -20,6 +20,7 @@ import { pageDims } from '../state/docReducer';
 import { isRaster, type Asset, type DocState } from '../state/types';
 import { hexToRgb01 } from './color';
 import { placePolygon, type Placement, type Polygon } from './geometry';
+import { sheetCutPolygon } from './cutline';
 import { mmToPt } from './units';
 
 export interface ExportOptions {
@@ -191,6 +192,7 @@ export async function buildPdf(
 
   // ---- Cut Lines layer (drawn last, so always on top) ----
   const cutStickers = doc.stickers.filter((s) => s.cut && outlines.get(s.id)?.length);
+  const sheet = sheetCutPolygon(doc.sheetCut, w, h);
   if (opts.includeCutLines) {
     // Separation colour space: tint 1 = 100% magenta as the on-screen preview.
     const tint = ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 1, 0, 0], N: 1 });
@@ -202,7 +204,7 @@ export async function buildPdf(
     else resources.set(PDFName.of('ExtGState'), ctx.obj({ GS_Cut: gs }));
 
     ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCCutLines')));
-    if (cutStickers.length) {
+    if (cutStickers.length || sheet) {
       ops.push(
         op('q'),
         op('gs', PDFName.of('GS_Cut')),
@@ -213,6 +215,7 @@ export async function buildPdf(
         op('j', num(1)),
       );
       for (const s of cutStickers) for (const p of outlines.get(s.id)!) pathOps(p, s);
+      if (sheet) pathOps(sheet, { x: 0, y: 0, w: 0, h: 0 });
       ops.push(op('S'), op('Q'));
     }
     ops.push(op('EMC'));

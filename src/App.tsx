@@ -3,7 +3,8 @@ import { CanvasView, type Warnings } from './components/CanvasView';
 import { Library } from './components/Library';
 import { PdfPagePicker } from './components/PdfPagePicker';
 import { CutLinePanel } from './components/CutLinePanel';
-import { outlineForSticker } from './lib/cutline';
+import { outlineForSticker, sheetCutPolygon } from './lib/cutline';
+import { SheetCutPanel } from './components/SheetCutPanel';
 import { BackgroundDialog } from './components/BackgroundDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { buildPdf, downloadBytes } from './lib/exportPdf';
@@ -322,24 +323,30 @@ export default function App() {
       };
     });
     const gapPairs = findGapViolations(shapes, doc.gapMm);
+    // With a sheet cut, stickers need the gap between them and that line too.
+    const sc = doc.sheetCut;
+    const sheet = sc?.enabled ? new Set(findMarginViolations(shapes, pageW, pageH, sc.insetMm + doc.gapMm)) : new Set<string>();
     return {
+      sheet,
       gapPairs,
       gap: new Set(gapPairs.flatMap((p) => [p.a, p.b])),
       margin: new Set(findMarginViolations(shapes, pageW, pageH, doc.marginMm)),
       offPage: new Set(findOffPage(shapes, pageW, pageH)),
     };
-  }, [doc.stickers, doc.gapMm, doc.marginMm, outlines, pageW, pageH]);
+  }, [doc.stickers, doc.gapMm, doc.marginMm, doc.sheetCut, outlines, pageW, pageH]);
 
   const warnings: Warnings = useMemo(
-    () => ({ gap: spacing.gap, margin: spacing.margin, offPage: spacing.offPage, lowDpi: new Set(lowDpi.keys()) }),
+    () => ({ gap: spacing.gap, margin: new Set([...spacing.margin, ...spacing.sheet]), offPage: spacing.offPage, lowDpi: new Set(lowDpi.keys()) }),
     [spacing, lowDpi],
   );
-  const spacingWarningCount = new Set([...spacing.gap, ...spacing.margin, ...spacing.offPage]).size;
+  const spacingWarningCount = new Set([...spacing.gap, ...spacing.margin, ...spacing.offPage, ...spacing.sheet]).size;
 
   const messages = useMemo(() => {
     const m = new Map<string, string[]>();
     const add = (id: string, t: string) => m.set(id, [...(m.get(id) ?? []), t]);
     for (const id of spacing.offPage) add(id, 'Part of this sticker is off the page and will not print.');
+    for (const id of spacing.sheet)
+      if (!spacing.offPage.has(id)) add(id, `This sticker is closer than ${doc.gapMm} mm to the cut line around the sheet, or crosses it.`);
     for (const id of spacing.margin) if (!spacing.offPage.has(id)) add(id, `This sticker is inside the ${doc.marginMm} mm page margin. Some printers can't print that close to the edge.`);
     for (const p of spacing.gapPairs) {
       const t = p.distance === 0 ? 'This sticker overlaps another one. Overlapping cut lines can cut into the other sticker.' : `This sticker is only ${p.distance.toFixed(1)} mm from another one (minimum ${doc.gapMm} mm).`;
@@ -419,6 +426,7 @@ export default function App() {
           onGap={(value) => dispatch({ type: 'setGap', value })}
           warningCount={spacingWarningCount}
         />
+        <SheetCutPanel sheetCut={doc.sheetCut ?? initialDoc.sheetCut!} onChange={(sheetCut) => dispatch({ type: 'setSheetCut', sheetCut })} />
         <LayersPanel layers={doc.layers} onChange={(layers) => dispatch({ type: 'setLayers', layers })} />
       </aside>
       {errors.length > 0 && (
@@ -452,6 +460,7 @@ export default function App() {
           defaults={doc.layers}
           stickerCount={doc.stickers.length}
           cutCount={doc.stickers.filter((s) => s.cut).length}
+          sheetCut={!!sheetCutPolygon(doc.sheetCut, pageW, pageH)}
           warningCount={new Set([...messages.keys()]).size}
           printDpi={printDpi(doc)}
           contentSize={contentBounds(doc, outlines)}

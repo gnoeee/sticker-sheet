@@ -1,4 +1,4 @@
-import type { CutSettings, DocState, GridSettings, LayerVisibility, PageSetup, Sticker } from './types';
+import type { CutSettings, DocState, GridSettings, LayerVisibility, PageSetup, SheetCut, Sticker } from './types';
 
 export function pageDims(page: PageSetup): { w: number; h: number } {
   const short = Math.min(page.baseW, page.baseH);
@@ -13,6 +13,7 @@ export const initialDoc: DocState = {
   grid: { spacingMm: 5, show: true, snap: false },
   stickers: [],
   layers: { stickers: true, cutLines: true },
+  sheetCut: { enabled: false, insetMm: 2, radiusMm: 4 },
 };
 
 export type StickerPatch = Partial<Omit<Sticker, 'id'>> & { id: string };
@@ -30,6 +31,7 @@ export type DocAction =
   | { type: 'applyCut'; ids: string[]; cut: CutSettings | null }
   | { type: 'load'; doc: DocState }
   | { type: 'setStickers'; stickers: Sticker[] }
+  | { type: 'setSheetCut'; sheetCut: Partial<SheetCut> }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -81,6 +83,8 @@ function applyDoc(doc: DocState, action: DocAction): DocState {
       return { ...doc, grid: { ...doc.grid, ...action.grid } };
     case 'setLayers':
       return { ...doc, layers: { ...doc.layers, ...action.layers } };
+    case 'setSheetCut':
+      return { ...doc, sheetCut: { ...(doc.sheetCut ?? initialDoc.sheetCut!), ...action.sheetCut } };
     case 'setStickers':
       return { ...doc, stickers: action.stickers };
     case 'addStickers':

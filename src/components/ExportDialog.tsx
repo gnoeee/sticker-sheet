@@ -12,6 +12,8 @@ interface Props {
   defaults: LayerVisibility;
   stickerCount: number;
   cutCount: number;
+  /** A cut line around the whole sheet is included. */
+  sheetCut: boolean;
   warningCount: number;
   /** Resolution of the Cricut/Silhouette print picture. */
   printDpi: number;
@@ -22,7 +24,7 @@ interface Props {
 }
 
 export function ExportDialog(props: Props) {
-  const { pageLabel, pageW, pageH, defaults, stickerCount, cutCount, warningCount, printDpi, contentSize, onCancel, onExport } = props;
+  const { pageLabel, pageW, pageH, defaults, stickerCount, cutCount, sheetCut, warningCount, printDpi, contentSize, onCancel, onExport } = props;
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [layers, setLayers] = useState<LayerVisibility>(defaults);
   const [busy, setBusy] = useState(false);
@@ -83,7 +85,7 @@ export function ExportDialog(props: Props) {
             <input type="checkbox" checked={layers.cutLines} onChange={(e) => setLayers({ ...layers, cutLines: e.target.checked })} />{' '}
             {pdf ? 'Cut Lines' : 'Cut lines (SVG)'}
           </label>
-          <span className="hint">· {cutCount} with a cut line{pdf && ', saved as spot colour “CutContour”'}</span>
+          <span className="hint">· {cutCount} with a cut line{sheetCut && ', plus the sheet cut'}{pdf && ', saved as spot colour “CutContour”'}</span>
         </div>
 
         {pdf ? (
@@ -107,7 +109,7 @@ export function ExportDialog(props: Props) {
             {CRICUT_PRINT_AREA_MM.w} × {CRICUT_PRINT_AREA_MM.h} mm (6.75 × 9.25 in), so move them closer together, or check your Silhouette’s limit.
           </div>
         )}
-        {layers.cutLines && cutCount === 0 && (
+        {layers.cutLines && cutCount === 0 && !sheetCut && (
           <div className="msg info">ℹ No sticker has a cut line yet, so the cut lines {pdf ? 'layer' : 'file'} will be empty.</div>
         )}
         {warningCount > 0 && <div className="msg warn">⚠ {warningCount} sticker{warningCount === 1 ? ' has' : 's have'} a warning. You can still export.</div>}

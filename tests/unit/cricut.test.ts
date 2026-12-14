@@ -52,3 +52,17 @@ describe('print picture', () => {
     expect(text.indexOf('pHYs')).toBeLessThan(text.indexOf('IEND'));
   });
 });
+
+describe('sheet cut', () => {
+  it('is a rounded rectangle inset from the paper edge, in the cut file too', async () => {
+    const { sheetCutPolygon } = await import('../../src/lib/cutline');
+    expect(sheetCutPolygon({ enabled: false, insetMm: 2, radiusMm: 4 }, 210, 297)).toBeNull();
+    const poly = sheetCutPolygon({ enabled: true, insetMm: 2, radiusMm: 4 }, 210, 297)!;
+    const xs = poly.map((p) => p.x);
+    const ys = poly.map((p) => p.y);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map((v) => Math.round(v * 1000) / 1000)).toEqual([2, 208, 2, 295]);
+    expect(poly.some((p) => Math.abs(p.x - 2) < 1e-6 && Math.abs(p.y - 2) < 1e-6)).toBe(false); // corners are rounded
+    const svg = buildCutSvg({ ...doc, sheetCut: { enabled: true, insetMm: 2, radiusMm: 4 } }, outlines);
+    expect(svg).toContain('id="sheet-cut"');
+  });
+});

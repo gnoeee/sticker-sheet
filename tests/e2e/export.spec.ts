@@ -232,3 +232,28 @@ test('turned stickers: the panel, the spacing checks and the PDF follow the turn
   await setField(page, 'sticker-y', 0);
   await expect(page.getByTestId('sticker-panel')).toContainText('off the page');
 });
+
+test('sheet cut: a rounded cut line around the sheet, in the PDF, with a warning for stickers too close to it', async ({ page }) => {
+  await page.goto('./');
+  await page.getByLabel('Cut around the whole sheet').check();
+  await setField(page, 'sheet-cut-inset', 3);
+  // Even an empty page exports the sheet cut on the CutContour layer.
+  const report = await inspectPdf(readFileSync(await exportPdf(page, 'sheet-cut.pdf')));
+  expect(report.cutLine.colourSpace).toBe('CutContour');
+  expect(report.cutLine.segments).toBeGreaterThan(4);
+
+  // A sticker 1 mm from the paper edge crosses the sheet cut (and the margin).
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  await page.getByTestId('library-item').first().click();
+  await setField(page, 'sticker-x', 1);
+  await expect(page.getByTestId('sticker-panel')).toContainText('cut line around the sheet');
+  // Moved well inside, no warning.
+  await setField(page, 'sticker-x', 30);
+  await setField(page, 'sticker-y', 30);
+  await expect(page.getByTestId('sticker-panel')).not.toContainText('cut line around the sheet');
+
+  // The setting is saved with the sheet and comes back with Undo.
+  await page.getByLabel('Cut around the whole sheet').uncheck();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Cut around the whole sheet')).toBeChecked();
+});

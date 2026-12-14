@@ -53,6 +53,15 @@ export interface LayerVisibility {
   cutLines: boolean;
 }
 
+/** A cut line around the whole sheet (rounded rectangle), for kiss-cut sticker sheets. */
+export interface SheetCut {
+  enabled: boolean;
+  /** Distance from the paper edge, mm. */
+  insetMm: number;
+  /** Corner rounding, mm. */
+  radiusMm: number;
+}
+
 export interface DocState {
   page: PageSetup;
   marginMm: number;
@@ -61,6 +70,8 @@ export interface DocState {
   /** Array order is stacking order: last item is on top. */
   stickers: Sticker[];
   layers: LayerVisibility;
+  /** Missing in projects saved before this existed. */
+  sheetCut?: SheetCut;
 }
 
 export type AssetKind = 'png' | 'jpg' | 'svg' | 'pdf';
