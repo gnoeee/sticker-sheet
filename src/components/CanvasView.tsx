@@ -28,6 +28,8 @@ interface Props {
   onSelect: (ids: string[]) => void;
   onUpdate: (patches: StickerPatch[]) => void;
   onDropAsset: (assetId: string, xMm: number, yMm: number) => void;
+  /** Extra controls drawn over the canvas (sheet tabs). */
+  children?: React.ReactNode;
 }
 
 export const ASSET_DRAG_TYPE = 'application/x-sticker-asset';
@@ -71,7 +73,7 @@ function flat(poly: Polygon, dx: number, dy: number, sx = 1, sy = 1): number[] {
   return out;
 }
 
-export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, warnings, onSelect, onUpdate, onDropAsset }: Props) {
+export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, warnings, onSelect, onUpdate, onDropAsset, children }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -464,8 +466,9 @@ export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, wa
         pageH={pageH}
         highlight={highlight}
       />
-      <div className="canvas-hint">Scroll to zoom · drag empty space to pan</div>
+      {children}
       <div className="canvas-tools">
+        <span className="hint" style={{ margin: '0 4px' }} title="Scroll to zoom · drag empty space to pan">ⓘ</span>
         <button aria-label="Zoom out" onClick={() => zoomAt(zoom / 1.25, size.w / 2, size.h / 2)}>−</button>
         <span style={{ minWidth: 48, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
         <button aria-label="Zoom in" onClick={() => zoomAt(zoom * 1.25, size.w / 2, size.h / 2)}>+</button>

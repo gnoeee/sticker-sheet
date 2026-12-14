@@ -19,7 +19,8 @@ import { boundsOf, findGapViolations, findMarginViolations, findOffPage, placedR
 import { TopBar } from './components/TopBar';
 import { effectiveDpi, round } from './lib/units';
 import { assetsFromPdfPages, importFile, UserFacingError, type PendingPdf } from './lib/importers';
-import { historyReducer, initHistory, initialDoc, newId, pageDims } from './state/docReducer';
+import { allSheets, historyReducer, initHistory, initialDoc, newId, pageDims } from './state/docReducer';
+import { SheetTabs } from './components/SheetTabs';
 import { normalizeDoc, projectFromFileText, projectToFileText, serializeProject, ProjectError, PROJECT_EXTENSION, type SavedProject } from './lib/project';
 import { restoreAssets } from './lib/restore';
 import { clearAutosave, loadAutosave, saveAutosave } from './lib/storage';
@@ -46,9 +47,9 @@ export default function App() {
 
   // ---------- library ----------
   const libraryAssets = useMemo(() => {
-    const used = new Set(doc.stickers.map((s) => s.assetId));
+    const used = new Set(allSheets(doc).flat().map((s) => s.assetId));
     return assetList.filter((a) => !removedAssets.has(a.id) || used.has(a.id));
-  }, [assetList, removedAssets, doc.stickers]);
+  }, [assetList, removedAssets, doc]);
 
 
   // ---------- saving ----------
@@ -62,7 +63,8 @@ export default function App() {
     const { assets: restored, failed } = await restoreAssets(p);
     const ok = new Set(restored.map((a) => a.id));
     // Stickers whose artwork could not be read are dropped rather than shown blank.
-    const doc = { ...p.doc, stickers: p.doc.stickers.filter((s) => ok.has(s.assetId)) };
+    const keep = (list: Sticker[]) => list.filter((s) => ok.has(s.assetId));
+    const doc = { ...p.doc, stickers: keep(p.doc.stickers), sheets: p.doc.sheets?.map(keep) };
     setAssetList(restored);
     setRemovedAssets(new Set());
     dispatch({ type: 'load', doc });
@@ -175,11 +177,11 @@ export default function App() {
   const removeAsset = (assetId: string) => {
     const a = assets.get(assetId);
     if (!a) return;
-    const using = doc.stickers.filter((s) => s.assetId === assetId);
+    const using = allSheets(doc).flat().filter((s) => s.assetId === assetId);
     if (using.length) {
       const n = using.length === 1 ? 'a sticker' : `${using.length} stickers`;
       if (!window.confirm(`"${a.name}" is used by ${n} on the page. Remove it from your artwork and take ${using.length === 1 ? 'that sticker' : 'those stickers'} off the page? (Undo brings ${using.length === 1 ? 'it' : 'them'} back.)`)) return;
-      dispatch({ type: 'deleteStickers', ids: using.map((s) => s.id) });
+      dispatch({ type: 'removeAsset', assetId });
     }
     setRemovedAssets((r) => new Set(r).add(assetId));
   };
@@ -243,6 +245,9 @@ export default function App() {
     if (!selectedStickers.length) return;
     dispatch({ type: 'updateStickers', patches: selectedStickers.map((s) => ({ id: s.id, x: round(s.x + dx, 4), y: round(s.y + dy, 4) })) });
   };
+
+  // A different sheet: nothing selected.
+  useEffect(() => setSelection([]), [doc.currentSheet]);
 
   // Keep selection valid after undo/redo.
   useEffect(() => {
@@ -430,7 +435,17 @@ export default function App() {
         onSelect={setSelection}
         onUpdate={(patches) => dispatch({ type: 'updateStickers', patches })}
         onDropAsset={(id, x, y) => placeAsset(id, x, y)}
-      />
+      >
+        <SheetTabs
+          count={allSheets(doc).length}
+          current={doc.currentSheet ?? 0}
+          sizes={allSheets(doc).map((s) => s.length)}
+          onSwitch={(index) => dispatch({ type: 'switchSheet', index })}
+          onAdd={() => dispatch({ type: 'addSheet' })}
+          onDuplicate={(index) => dispatch({ type: 'duplicateSheet', index })}
+          onDelete={(index) => dispatch({ type: 'deleteSheet', index })}
+        />
+      </CanvasView>
       <aside className="right">
         <StickerPanel
           selected={selectedStickers}
@@ -499,10 +514,24 @@ export default function App() {
           printDpi={printDpi(doc)}
           contentSize={contentBounds(doc, outlines)}
           onCancel={() => setExportOpen(false)}
-          onExport={async (format, layers) => {
-            const extras = { fills, bleeds: await collectBleeds(doc.stickers) };
+          sheetCount={allSheets(doc).length}
+          currentSheet={doc.currentSheet ?? 0}
+          onExport={async (format, layers, everySheet) => {
+            const sheets = everySheet ? allSheets(doc) : [doc.stickers];
+            // Outlines and fills for stickers on every exported sheet (not just the one on screen).
+            const all = sheets.flat();
+            const allOutlines = new Map(outlines);
+            const allFills = new Map(fills);
+            for (const s of all) {
+              const a = assets.get(s.assetId);
+              const o = outlineForSticker(s, a);
+              if (o) allOutlines.set(s.id, o.polys);
+              const grown = s.cut?.fill ? bleedOutline(s, a) : null;
+              if (grown?.length) allFills.set(s.id, grown);
+            }
+            const extras = { fills: allFills, bleeds: await collectBleeds(all) };
             if (format === 'pdf') {
-              const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, ...extras });
+              const bytes = await buildPdf(doc, assets, allOutlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, ...extras }, sheets);
               downloadBytes(bytes, 'sticker-sheet.pdf');
             } else {
               if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc), extras), 'sticker-sheet-print.png', 'image/png');

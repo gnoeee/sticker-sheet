@@ -32,6 +32,11 @@ export type DocAction =
   | { type: 'load'; doc: DocState }
   | { type: 'setStickers'; stickers: Sticker[] }
   | { type: 'setSheetCut'; sheetCut: Partial<SheetCut> }
+  | { type: 'addSheet' }
+  | { type: 'switchSheet'; index: number }
+  | { type: 'duplicateSheet'; index: number }
+  | { type: 'deleteSheet'; index: number }
+  | { type: 'removeAsset'; assetId: string }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -71,8 +76,44 @@ export function reorderStickers(
   return arr;
 }
 
+/** All sheets, with the one being edited up to date. */
+export function allSheets(doc: DocState): Sticker[][] {
+  const sheets = doc.sheets?.length ? [...doc.sheets] : [[]];
+  sheets[Math.min(doc.currentSheet ?? 0, sheets.length - 1)] = doc.stickers;
+  return sheets;
+}
+
+const showSheet = (doc: DocState, sheets: Sticker[][], index: number): DocState => {
+  const i = Math.max(0, Math.min(index, sheets.length - 1));
+  return { ...doc, sheets, currentSheet: i, stickers: sheets[i] };
+};
+
 function applyDoc(doc: DocState, action: DocAction): DocState {
   switch (action.type) {
+    case 'addSheet': {
+      const sheets = [...allSheets(doc), []];
+      return showSheet(doc, sheets, sheets.length - 1);
+    }
+    case 'switchSheet':
+      if (action.index === (doc.currentSheet ?? 0)) return doc;
+      return showSheet(doc, allSheets(doc), action.index);
+    case 'duplicateSheet': {
+      const sheets = allSheets(doc);
+      const copy = (sheets[action.index] ?? []).map((s) => ({ ...s, id: newId('s'), cut: s.cut ? { ...s.cut } : null }));
+      sheets.splice(action.index + 1, 0, copy);
+      return showSheet(doc, sheets, action.index + 1);
+    }
+    case 'deleteSheet': {
+      const sheets = allSheets(doc);
+      if (sheets.length < 2) return doc;
+      sheets.splice(action.index, 1);
+      const cur = doc.currentSheet ?? 0;
+      return showSheet(doc, sheets, action.index < cur ? cur - 1 : Math.min(cur, sheets.length - 1));
+    }
+    case 'removeAsset': {
+      const sheets = allSheets(doc).map((st) => st.filter((s) => s.assetId !== action.assetId));
+      return showSheet(doc, sheets, doc.currentSheet ?? 0);
+    }
     case 'setPage':
       return { ...doc, page: action.page };
     case 'setMargin':

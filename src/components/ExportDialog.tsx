@@ -19,12 +19,16 @@ interface Props {
   printDpi: number;
   /** Box around everything that prints or cuts (mm), or null when the page is empty. */
   contentSize: { w: number; h: number } | null;
+  /** Number of sheets in the project, and the one being edited (0-based). */
+  sheetCount: number;
+  currentSheet: number;
   onCancel: () => void;
-  onExport: (format: ExportFormat, layers: LayerVisibility) => Promise<void>;
+  onExport: (format: ExportFormat, layers: LayerVisibility, allSheets: boolean) => Promise<void>;
 }
 
 export function ExportDialog(props: Props) {
-  const { pageLabel, pageW, pageH, defaults, stickerCount, cutCount, sheetCut, warningCount, printDpi, contentSize, onCancel, onExport } = props;
+  const { pageLabel, pageW, pageH, defaults, stickerCount, cutCount, sheetCut, warningCount, printDpi, contentSize, sheetCount, currentSheet, onCancel, onExport } = props;
+  const [everySheet, setEverySheet] = useState(true);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [layers, setLayers] = useState<LayerVisibility>(defaults);
   const [busy, setBusy] = useState(false);
@@ -35,7 +39,7 @@ export function ExportDialog(props: Props) {
     setBusy(true);
     setError(null);
     try {
-      await onExport(format, layers);
+      await onExport(format, layers, format === 'pdf' && sheetCount > 1 && everySheet);
     } catch (e) {
       console.error(e);
       setError(
@@ -73,6 +77,21 @@ export function ExportDialog(props: Props) {
           </label>
         </div>
 
+        {sheetCount > 1 &&
+          (pdf ? (
+            <div className="radio-col" role="radiogroup" aria-label="Sheets">
+              <label>
+                <input type="radio" name="export-sheets" checked={everySheet} onChange={() => setEverySheet(true)} /> All {sheetCount} sheets
+                (one page each)
+              </label>
+              <label>
+                <input type="radio" name="export-sheets" checked={!everySheet} onChange={() => setEverySheet(false)} /> Only Sheet{' '}
+                {currentSheet + 1}
+              </label>
+            </div>
+          ) : (
+            <div className="msg info">ℹ The files are made for the sheet you are looking at (Sheet {currentSheet + 1}). Export each sheet in turn.</div>
+          ))}
         <div className="row">
           <label>
             <input type="checkbox" checked={layers.stickers} onChange={(e) => setLayers({ ...layers, stickers: e.target.checked })} />{' '}

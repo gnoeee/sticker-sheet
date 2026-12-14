@@ -86,10 +86,34 @@ export function projectFromFileText(text: string): SavedProject {
   }
 }
 
+function fixSticker(s: Sticker): Sticker {
+  const raw = s.cut as (Partial<NonNullable<Sticker['cut']>> & { whiteFill?: boolean }) | null;
+  const { whiteFill, ...cut } = raw ?? {};
+  return {
+    ...s,
+    lockAspect: s.lockAspect ?? true,
+    cut: raw
+      ? {
+          ...DEFAULT_CUT,
+          ...cut,
+          // Older projects had a white-only fill.
+          fill: cut.fill ?? !!whiteFill,
+          fillColor: cut.fillColor ?? '#ffffff',
+        }
+      : null,
+  };
+}
+
 /** Fill in anything missing (projects from older versions) so the app never sees half a document. */
 export function normalizeDoc(d: unknown): DocState {
   const doc = (d ?? {}) as Partial<DocState>;
-  const stickers = Array.isArray(doc.stickers) ? doc.stickers : [];
+  const cleanStickers = (list: unknown): Sticker[] =>
+    (Array.isArray(list) ? list : [])
+      .filter((s): s is Sticker => !!s && typeof s.id === 'string' && typeof s.assetId === 'string')
+      .map(fixSticker);
+  const stickers = cleanStickers(doc.stickers);
+  const sheets = Array.isArray(doc.sheets) && doc.sheets.length ? doc.sheets.map(cleanStickers) : undefined;
+  const currentSheet = sheets ? Math.max(0, Math.min(Number(doc.currentSheet) || 0, sheets.length - 1)) : undefined;
   return {
     ...initialDoc,
     ...doc,
@@ -97,24 +121,8 @@ export function normalizeDoc(d: unknown): DocState {
     grid: { ...initialDoc.grid, ...(doc.grid ?? {}) },
     layers: { ...initialDoc.layers, ...(doc.layers ?? {}) },
     sheetCut: { ...initialDoc.sheetCut!, ...(doc.sheetCut ?? {}) },
-    stickers: stickers
-      .filter((s): s is Sticker => !!s && typeof s.id === 'string' && typeof s.assetId === 'string')
-      .map((s) => {
-        const raw = s.cut as (Partial<NonNullable<Sticker['cut']>> & { whiteFill?: boolean }) | null;
-        const { whiteFill, ...cut } = raw ?? {};
-        return {
-          ...s,
-          lockAspect: s.lockAspect ?? true,
-          cut: raw
-            ? {
-                ...DEFAULT_CUT,
-                ...cut,
-                // Older projects had a white-only fill.
-                fill: cut.fill ?? !!whiteFill,
-                fillColor: cut.fillColor ?? '#ffffff',
-              }
-            : null,
-        };
-      }),
+    stickers,
+    sheets,
+    currentSheet,
   };
 }

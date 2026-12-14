@@ -74,6 +74,12 @@ export interface DocState {
   layers: LayerVisibility;
   /** Missing in projects saved before this existed. */
   sheetCut?: SheetCut;
+  /**
+   * Every sheet of the project (same paper and settings). The entry at `currentSheet` is
+   * out of date: `stickers` above is the sheet being edited. Missing = a single sheet.
+   */
+  sheets?: Sticker[][];
+  currentSheet?: number;
 }
 
 export type AssetKind = 'png' | 'jpg' | 'svg' | 'pdf';

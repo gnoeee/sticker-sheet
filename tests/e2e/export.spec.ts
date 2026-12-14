@@ -305,3 +305,51 @@ test('bleed: colour reaches past the cut line in the PDF and the print picture',
   expect(images[0].widthMm).toBeGreaterThan(images[1].widthMm + 5); // bleed is bigger and drawn first
   expect(images.every((p) => p.layer === 'Stickers')).toBe(true);
 });
+
+test('several sheets: tabs, a page per sheet in the PDF, kept after reloading', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('heart.png'), fx('star.svg')]);
+  await expect(page.getByTestId('library-item')).toHaveCount(2);
+  await page.getByTestId('library-item').nth(0).click();
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet 2' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('Click a sticker'); // empty sheet
+  await page.getByTestId('library-item').nth(1).click();
+  await page.getByTestId('library-item').nth(1).click();
+  await page.locator('#sticker-x').blur();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('2 stickers selected');
+
+  await page.getByRole('tab', { name: 'Sheet 1' }).click();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('heart.png');
+
+  // PDF: all sheets, one page each — or just this one.
+  const all = await inspectPdf(readFileSync(await exportPdf(page, 'sheets-all.pdf')));
+  expect(all.pages).toBe(2);
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+  await dialog.getByLabel('Only Sheet 1').check();
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download PDF' }).click()]);
+  expect((await inspectPdf(readFileSync(await download.path()))).pages).toBe(1);
+
+  // Sheets are saved in the browser.
+  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await page.reload();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Sheet 2' }).click();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('2 stickers selected');
+
+  // Copy, then delete (asks first because the sheet has stickers); Undo brings it back.
+  await page.getByRole('button', { name: 'Copy sheet' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete sheet 3' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+});
