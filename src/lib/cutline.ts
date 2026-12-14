@@ -84,7 +84,7 @@ export function computeOutline(
   });
   if (!art.hasTransparency) {
     return fallback(
-      "This artwork has no see-through background, so its edge can't be traced. A rounded rectangle was used instead. Use a PNG with a transparent background to get a shaped cut line.",
+      "This artwork has no see-through background, so its edge can't be traced. A rounded rectangle was used instead. Try “Remove background” in the Selected sticker panel, or use a PNG with a transparent background, to get a shaped cut line.",
     );
   }
   const polys = traceContour(art.mask, { widthMm: w, heightMm: h, offsetMm: cut.offsetMm, smoothness: cut.smoothness });
@@ -98,7 +98,8 @@ const CACHE_MAX = 400;
 
 export function outlineForSticker(s: Sticker, asset: Asset | undefined): OutlineResult | null {
   if (!s.cut || !asset) return null;
-  const { whiteFill: _ignored, ...shapeSettings } = s.cut;
+  // Fill settings don't change the outline, so leave them out of the cache key.
+  const { fill: _fill, fillColor: _fillColor, ...shapeSettings } = s.cut;
   const key = [asset.id, s.w.toFixed(3), s.h.toFixed(3), JSON.stringify(shapeSettings)].join('|');
   let r = cache.get(key);
   if (!r) {

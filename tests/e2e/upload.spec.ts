@@ -93,3 +93,44 @@ test('rulers are shown and re-space their numbers when zooming', async ({ page }
   const after = Number(await top.getAttribute('data-label-step'));
   expect(after).toBeLessThan(before); // zoomed in → numbers closer together in mm
 });
+
+test('remove background: keeps inner white, adds a cleaned copy, cut line follows the shape, undoable', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('whitebg.png')]);
+  await page.getByTestId('library-item').first().click();
+
+  // Before: no transparency, so a contour cut line falls back to a rounded rectangle with a note.
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+  await expect(page.getByTestId('cut-panel')).toContainText('no see-through background');
+
+  await page.getByRole('button', { name: 'Remove background…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove background' });
+  await expect(dialog.getByTestId('bg-color')).toHaveText('#ffffff'); // detected from the border
+  await dialog.getByRole('button', { name: 'Remove background' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Original stays in the library; the sticker now uses the cleaned copy.
+  await expect(page.getByTestId('library-item')).toHaveCount(2);
+  await expect(page.getByTestId('sticker-panel')).toContainText('whitebg (no background).png');
+  // The cut line can now follow the artwork: the fallback note is gone.
+  await expect(page.getByTestId('cut-panel')).not.toContainText('no see-through background');
+
+  // The pixels: outside is clear, the white dot in the middle is kept.
+  const px = await page.evaluate(async () => {
+    const img = [...document.querySelectorAll<HTMLImageElement>('[data-testid=library-item] img')][1];
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const a = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3];
+    return { size: [img.naturalWidth, img.naturalHeight], corner: a(5, 5), ring: a(300, 150), centre: a(300, 300) };
+  });
+  expect(px).toEqual({ size: [600, 600], corner: 0, ring: 255, centre: 255 });
+
+  // Undo switches back to the original picture.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('sticker-panel')).toContainText('whitebg.png');
+  await expect(page.getByTestId('sticker-panel')).not.toContainText('no background');
+});

@@ -68,7 +68,8 @@ function fitNatural(wMm: number, hMm: number): { w: number; h: number } {
   return { w: wMm * s, h: hMm * s };
 }
 
-async function importPng(name: string, bytes: Uint8Array): Promise<Asset> {
+/** Make a library asset from PNG bytes (also used for background-removed copies). */
+export async function importPng(name: string, bytes: Uint8Array): Promise<Asset> {
   const size = pngSize(bytes);
   if (!size) throw new UserFacingError(`"${name}" looks damaged and could not be opened.`);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));

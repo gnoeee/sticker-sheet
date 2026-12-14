@@ -90,3 +90,24 @@ test('export dialog follows on-screen layer visibility', async ({ page }) => {
   expect(report.layers).toEqual(['Stickers']);
   expect(report.placements).toHaveLength(3);
 });
+
+test('background fill colour (swatch and typed code) reaches the PDF', async ({ page }) => {
+  await buildSheet(page); // all three stickers have cut lines, "All stickers" chosen
+  await page.getByLabel('Background fill').check();
+  await page.getByRole('radio', { name: 'Blue' }).click();
+  await expect(page.getByRole('radio', { name: 'Blue' })).toHaveAttribute('aria-checked', 'true');
+
+  let report = await inspectPdf(readFileSync(await exportPdf(page, 'fill-blue.pdf')));
+  expect(report.fills).toHaveLength(3);
+  for (const f of report.fills) {
+    expect(f.layer).toBe('Stickers');
+    expect(f.rgb.map((v) => Math.round(v * 255))).toEqual([59, 130, 246]);
+  }
+
+  // A typed colour code applies too.
+  await page.getByLabel('Fill colour code').fill('#f80');
+  await page.getByLabel('Fill colour code').press('Enter');
+  await expect(page.getByLabel('Fill colour code')).toHaveValue('#ff8800');
+  report = await inspectPdf(readFileSync(await exportPdf(page, 'fill-orange.pdf')));
+  expect(report.fills.map((f) => f.rgb.map((v) => Math.round(v * 255)))).toEqual([[255, 136, 0], [255, 136, 0], [255, 136, 0]]);
+});

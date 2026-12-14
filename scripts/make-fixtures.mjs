@@ -59,6 +59,18 @@ writeFileSync(new URL('lowres.png', out), makePng(100, 100, (x, y) => (x - 50) *
 // A fully opaque PNG (no transparency) for the rounded-rectangle fallback.
 writeFileSync(new URL('opaque.png', out), makePng(300, 200, () => true, [250, 200, 40]));
 
+// A red badge with a white dot in the middle, on a solid white background (for background removal).
+writeFileSync(new URL('whitebg.png', out), (() => {
+  const w = 600, h = 600, rgba = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.hypot(x - 300, y - 300);
+    const red = d < 220 && d > 60;
+    const i = (y * w + x) * 4;
+    rgba[i] = red ? 210 : 255; rgba[i + 1] = red ? 40 : 255; rgba[i + 2] = red ? 50 : 255; rgba[i + 3] = 255;
+  }
+  return encodePng(w, h, rgba);
+})());
+
 // ---- SVG ----
 writeFileSync(new URL('star.svg', out), `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 100 100">

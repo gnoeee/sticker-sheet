@@ -18,6 +18,7 @@ import {
 } from 'pdf-lib';
 import { pageDims } from '../state/docReducer';
 import type { Asset, DocState } from '../state/types';
+import { hexToRgb01 } from './color';
 import type { Polygon } from './geometry';
 import { mmToPt } from './units';
 
@@ -160,8 +161,9 @@ export async function buildPdf(
       const asset = assets.get(s.assetId);
       if (!asset) continue;
       const polys = s.cut ? outlines.get(s.id) : undefined;
-      if (s.cut?.whiteFill && polys?.length) {
-        ops.push(op('q'), op('rg', num(1), num(1), num(1)));
+      if (s.cut?.fill && polys?.length) {
+        const [r, g, b] = hexToRgb01(s.cut.fillColor);
+        ops.push(op('q'), op('rg', num(r), num(g), num(b)));
         for (const p of polys) pathOps(p, s.x, s.y);
         ops.push(op('f'), op('Q'));
       }

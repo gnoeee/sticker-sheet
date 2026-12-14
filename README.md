@@ -68,6 +68,15 @@ If a file can't be used, a message explains why. For safety, anything inside an 
 
 Stickers may overlap: the app never stops you or moves things on its own.
 
+**Remove background (PNG pictures):** select a sticker and click **Remove background…**. The app finds the background colour around the edge of the picture and shows a before/after preview.
+
+- Click the picture to choose a different colour to remove.
+- **Strength** – raise it to also remove colours that are only roughly like the background; lower it if parts of your design disappear.
+- **Only the outside background** – keeps matching colours inside your design (such as white eyes or letters).
+- **Smooth edges** – avoids a jagged or white fringe around your design.
+
+Your original picture stays in the library, and **Undo** switches back. This works best on pictures with a plain background, such as logos and drawings; it can't cut a person out of a busy photo.
+
 If a PNG would print below **300 DPI** at its size, you'll see a **Low resolution** warning. It may look blurry when printed; make it smaller or use a bigger image.
 
 ### 4. Leave room for printing and cutting
@@ -87,7 +96,7 @@ The cut line is the pink line your cutting machine (Cricut, Silhouette, Roland, 
 2. Choose a **Shape**:
    - **Follow the artwork** – traces around your picture. **Cut line distance** sets how far outside the art it sits (2 mm to start). **Smoothness** rounds off small wiggles. Holes inside the art are ignored, and separate pieces join into one outline once they get close enough to touch.
    - **Simple shape** – circle, oval, square, rectangle or rounded rectangle, with **Padding** and **Corner radius**.
-3. Optional: tick **White fill** to fill the space between your art and the cut line with white.
+3. Optional: tick **Background fill** to fill the space between your art and the cut line with a colour. Click one of the colour dots, use the rainbow dot to pick any colour, or type a colour code such as `#ff8800`. Each sticker can have its own colour: select it, choose **Selected sticker**, then pick the colour.
 4. Click **Add cut lines**.
 
 If a picture has no transparent background (for example a photo), its edge can't be traced. You'll get a rounded rectangle instead, and a note explaining why.

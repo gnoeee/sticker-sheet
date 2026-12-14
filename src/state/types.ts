@@ -23,8 +23,10 @@ export interface CutSettings {
   shape: PresetShape;
   paddingMm: number;
   cornerRadiusMm: number;
-  /** Fill the space between artwork and cut line with white. */
-  whiteFill: boolean;
+  /** Fill the space between artwork and cut line with a colour. */
+  fill: boolean;
+  /** Fill colour as #rrggbb. */
+  fillColor: string;
 }
 
 export interface Sticker {
@@ -95,5 +97,6 @@ export const DEFAULT_CUT: CutSettings = {
   shape: 'rounded',
   paddingMm: 2,
   cornerRadiusMm: 3,
-  whiteFill: false,
+  fill: false,
+  fillColor: '#ffffff',
 };

@@ -4,6 +4,7 @@ import { Library } from './components/Library';
 import { PdfPagePicker } from './components/PdfPagePicker';
 import { CutLinePanel } from './components/CutLinePanel';
 import { outlineForSticker } from './lib/cutline';
+import { BackgroundDialog } from './components/BackgroundDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { buildPdf, downloadBytes } from './lib/exportPdf';
 import { PAGE_SIZES } from './lib/units';
@@ -27,6 +28,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [pdfQueue, setPdfQueue] = useState<PendingPdf[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
+  const [bgAssetId, setBgAssetId] = useState<string | null>(null);
 
   const addError = (text: string) => setErrors((e) => [...e, { id: newId('e'), text }]);
 
@@ -244,6 +246,7 @@ export default function App() {
           onDelete={remove}
           onReorder={(direction) => dispatch({ type: 'reorder', ids: selection, direction })}
           onSelectAll={() => setSelection(doc.stickers.map((s) => s.id))}
+          onRemoveBackground={() => selectedStickers[0] && setBgAssetId(selectedStickers[0].assetId)}
         />
         <CutLinePanel
           stickers={doc.stickers}
@@ -269,6 +272,19 @@ export default function App() {
             </div>
           ))}
         </div>
+      )}
+      {bgAssetId && assets.get(bgAssetId) && (
+        <BackgroundDialog
+          asset={assets.get(bgAssetId)!}
+          onCancel={() => setBgAssetId(null)}
+          onApply={(newAsset) => {
+            // Keep the original in the library; switch the selected sticker(s) to the cleaned copy (undoable).
+            setAssetList((l) => [...l, newAsset]);
+            const ids = selectedStickers.filter((s) => s.assetId === bgAssetId).map((s) => s.id);
+            dispatch({ type: 'updateStickers', patches: ids.map((id) => ({ id, assetId: newAsset.id })) });
+            setBgAssetId(null);
+          }}
+        />
       )}
       {exportOpen && (
         <ExportDialog

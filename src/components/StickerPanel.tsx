@@ -13,9 +13,10 @@ interface Props {
   onDelete: () => void;
   onReorder: (dir: 'forward' | 'backward') => void;
   onSelectAll: () => void;
+  onRemoveBackground: () => void;
 }
 
-export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll }: Props) {
+export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll, onRemoveBackground }: Props) {
   const one = selected.length === 1 ? selected[0] : null;
   const asset = one ? assets.get(one.assetId) : undefined;
 
@@ -63,6 +64,13 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
             </label>
           </div>
           <p className="hint">Untick to stretch the picture freely.</p>
+          {asset?.kind === 'png' ? (
+            <div className="row">
+              <button onClick={onRemoveBackground}>Remove background…</button>
+            </div>
+          ) : (
+            <p className="hint">Remove background works on PNG pictures. SVG and PDF artwork usually has a see-through background already.</p>
+          )}
           <NumberField label="From left" value={one.x} min={-2000} max={4000} step={0.5} onCommit={(x) => onUpdate([{ id: one.id, x }])} id="sticker-x" />
           <NumberField label="From top" value={one.y} min={-2000} max={4000} step={0.5} onCommit={(y) => onUpdate([{ id: one.id, y }])} id="sticker-y" />
         </div>

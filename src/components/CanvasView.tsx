@@ -337,8 +337,8 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
                 onTransform={() => setLive(readNodes())}
                 onTransformEnd={onTransformEnd}
               >
-                {s.cut?.whiteFill &&
-                  polys?.map((p, i) => <Line key={i} points={flat(p, 0, 0)} closed fill="#ffffff" listening={false} />)}
+                {s.cut?.fill &&
+                  polys?.map((p, i) => <Line key={i} points={flat(p, 0, 0)} closed fill={s.cut!.fillColor} listening={false} />)}
                 {/* Invisible hit area so transparent parts are still clickable. */}
                 <Rect width={s.w} height={s.h} fill="rgba(0,0,0,0.001)" />
                 {asset && images.get(asset.id) && (

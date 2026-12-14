@@ -88,6 +88,8 @@ export async function inspectPdf(bytes) {
     placements: [],
     cutLine: { strokeWidthPt: null, colourSpace: null, overprint: false, segments: 0, layer: null },
     rasterInsideVector: 0,
+    /** Filled shapes (background fills) with their RGB colour (0–1) and layer. */
+    fills: [],
   };
 
   // Optional content groups.
@@ -151,14 +153,16 @@ export async function inspectPdf(bytes) {
   let lineWidth = 1;
   let strokeCS = null;
   let overprint = false;
+  let fillRGB = [0, 0, 0];
   let pathSegments = 0;
   for (const tk of tokens) {
     if (tk.t !== 'op') { operands.push(tk); continue; }
     const o = tk.v;
     const nums = operands.filter((x) => x.t === 'num').map((x) => x.v);
     switch (o) {
-      case 'q': stack.push({ ctm, lineWidth, strokeCS, overprint }); break;
-      case 'Q': ({ ctm, lineWidth, strokeCS, overprint } = stack.pop()); break;
+      case 'q': stack.push({ ctm, lineWidth, strokeCS, overprint, fillRGB }); break;
+      case 'Q': ({ ctm, lineWidth, strokeCS, overprint, fillRGB } = stack.pop()); break;
+      case 'rg': fillRGB = nums.slice(0, 3); break;
       case 'cm': ctm = mul(nums, ctm); break;
       case 'w': lineWidth = nums[0]; break;
       case 'CS': strokeCS = operands[0]?.v; break;
@@ -193,7 +197,11 @@ export async function inspectPdf(bytes) {
         pathSegments = 0;
         break;
       }
-      case 'f': case 'F': case 'f*': case 'n': case 'B': case 'b': pathSegments = 0; break;
+      case 'f': case 'F': case 'f*':
+        report.fills.push({ rgb: fillRGB, layer: ocStack.filter(Boolean).at(-1) ?? null });
+        pathSegments = 0;
+        break;
+      case 'n': case 'B': case 'b': pathSegments = 0; break;
       case 'Do': {
         const name = operands[0].v;
         const ref = xobjects.get(PDFName.of(name));
