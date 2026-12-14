@@ -123,3 +123,6 @@ input.invalid { border-color: var(--error); }
 
 .radio-col { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; }
 .radio-col label { line-height: 1.35; }
+
+.field-label { font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
+.align-row button { width: 34px; padding: 4px 0; font-size: 15px; }

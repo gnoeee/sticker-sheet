@@ -29,6 +29,7 @@ export type DocAction =
   | { type: 'reorder'; ids: string[]; direction: 'forward' | 'backward' }
   | { type: 'applyCut'; ids: string[]; cut: CutSettings | null }
   | { type: 'load'; doc: DocState }
+  | { type: 'setStickers'; stickers: Sticker[] }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -80,6 +81,8 @@ function applyDoc(doc: DocState, action: DocAction): DocState {
       return { ...doc, grid: { ...doc.grid, ...action.grid } };
     case 'setLayers':
       return { ...doc, layers: { ...doc.layers, ...action.layers } };
+    case 'setStickers':
+      return { ...doc, stickers: action.stickers };
     case 'addStickers':
       return { ...doc, stickers: [...doc.stickers, ...action.stickers] };
     case 'updateStickers': {

@@ -1,6 +1,7 @@
 import type { StickerPatch } from '../state/docReducer';
 import { isRaster, type Asset, type Sticker } from '../state/types';
 import { NumberField } from './NumberField';
+import type { AlignMode } from '../lib/layout';
 
 interface Props {
   selected: Sticker[];
@@ -14,9 +15,12 @@ interface Props {
   onReorder: (dir: 'forward' | 'backward') => void;
   onSelectAll: () => void;
   onRemoveBackground: () => void;
+  onFillPage: () => void;
+  onAlign: (mode: AlignMode) => void;
+  onDistribute: (axis: 'horizontal' | 'vertical') => void;
 }
 
-export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll, onRemoveBackground }: Props) {
+export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll, onRemoveBackground, onFillPage, onAlign, onDistribute }: Props) {
   const one = selected.length === 1 ? selected[0] : null;
   const asset = one ? assets.get(one.assetId) : undefined;
 
@@ -45,7 +49,29 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
           )}
         </>
       )}
-      {selected.length > 1 && <p>{selected.length} stickers selected</p>}
+      {selected.length > 1 && (
+        <>
+          <p>{selected.length} stickers selected</p>
+          <div className="field-label">Line up</div>
+          <div className="row align-row" role="group" aria-label="Line up">
+            <button onClick={() => onAlign('left')} title="Line up left edges" aria-label="Line up left edges">⇤</button>
+            <button onClick={() => onAlign('centre')} title="Line up centres (across)" aria-label="Line up centres across">↔</button>
+            <button onClick={() => onAlign('right')} title="Line up right edges" aria-label="Line up right edges">⇥</button>
+            <button onClick={() => onAlign('top')} title="Line up top edges" aria-label="Line up top edges">⤒</button>
+            <button onClick={() => onAlign('middle')} title="Line up middles (up and down)" aria-label="Line up middles">↕</button>
+            <button onClick={() => onAlign('bottom')} title="Line up bottom edges" aria-label="Line up bottom edges">⤓</button>
+          </div>
+          <div className="row">
+            <button onClick={() => onDistribute('horizontal')} disabled={selected.length < 3} title="Equal space between stickers, left to right">
+              Space evenly across
+            </button>
+            <button onClick={() => onDistribute('vertical')} disabled={selected.length < 3} title="Equal space between stickers, top to bottom">
+              Space evenly down
+            </button>
+          </div>
+          {selected.length < 3 && <p className="hint">Select 3 or more stickers to space them evenly.</p>}
+        </>
+      )}
       {one && (
         <div key={one.id}>
           <p className="hint" style={{ marginBottom: 6 }} title={asset?.name}>
@@ -73,6 +99,9 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
           )}
           <NumberField label="From left" value={one.x} min={-2000} max={4000} step={0.5} onCommit={(x) => onUpdate([{ id: one.id, x }])} id="sticker-x" />
           <NumberField label="From top" value={one.y} min={-2000} max={4000} step={0.5} onCommit={(y) => onUpdate([{ id: one.id, y }])} id="sticker-y" />
+          <div className="row">
+            <button onClick={onFillPage} title="Fill the empty space on the page with copies, keeping the margin and gap">Fill page with copies</button>
+          </div>
         </div>
       )}
       {selected.length > 0 && (

@@ -169,3 +169,67 @@ test('pictures can be removed from Your artwork; stickers using them go too, and
   await page.keyboard.press('Control+a');
   await expect(page.getByTestId('sticker-panel')).toContainText('2 stickers selected');
 });
+
+async function placeAt(page: import('@playwright/test').Page, w: number, x: number, y: number) {
+  await page.getByTestId('library-item').first().click();
+  for (const [id, v] of [['sticker-width', w], ['sticker-x', x], ['sticker-y', y]] as const) {
+    await page.locator('#' + id).fill(String(v));
+    await page.locator('#' + id).press('Enter');
+    await expect(page.locator('#' + id)).toHaveValue(String(v));
+  }
+}
+
+test('fill the page with copies that keep the margin and gap; one Undo removes them', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  await page.getByTestId('library-item').first().click();
+  await page.locator('#sticker-width').fill('40');
+  await page.locator('#sticker-width').press('Enter');
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  await page.getByRole('button', { name: 'Fill page with copies' }).click();
+  const panel = page.getByTestId('sticker-panel');
+  await expect(panel).toContainText(/\d+ stickers selected/);
+  const count = Number((await panel.locator('p').first().innerText()).split(' ')[0]);
+  expect(count).toBeGreaterThanOrEqual(12);
+  await expect(panel.locator('.msg.warn')).toHaveCount(0); // no margin or gap warnings
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.keyboard.press('Control+a');
+  await expect(panel).not.toContainText('stickers selected');
+  await expect(page.locator('#sticker-width')).toHaveValue('40');
+});
+
+/** Sticker positions, read from a saved project file. */
+async function savedStickers(page: import('@playwright/test').Page) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project' }).click()]);
+  const project = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  return (project.doc.stickers as { x: number; y: number; w: number; h: number }[]).map((s) => ({
+    x: Math.round(s.x * 100) / 100,
+    y: Math.round(s.y * 100) / 100,
+    w: Math.round(s.w * 100) / 100,
+  }));
+}
+
+test('line up and space evenly', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  await placeAt(page, 20, 10, 200);
+  await placeAt(page, 30, 70, 230);
+  await placeAt(page, 20, 160, 210);
+  await page.locator('#sticker-y').blur();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('3 stickers selected');
+
+  await page.getByRole('button', { name: 'Line up top edges' }).click();
+  await page.getByRole('button', { name: 'Space evenly across' }).click();
+  // Span 10..180, widths 20+30+20 = 70 → two gaps of 50: the middle one moves to x 80.
+  expect(await savedStickers(page)).toEqual([
+    { x: 10, y: 200, w: 20 },
+    { x: 80, y: 200, w: 30 },
+    { x: 160, y: 200, w: 20 },
+  ]);
+
+  await page.getByRole('button', { name: 'Line up right edges' }).click();
+  expect((await savedStickers(page)).map((s) => s.x + s.w)).toEqual([180, 180, 180]);
+});

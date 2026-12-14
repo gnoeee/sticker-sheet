@@ -7,6 +7,7 @@ import { outlineForSticker } from './lib/cutline';
 import { BackgroundDialog } from './components/BackgroundDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { buildPdf, downloadBytes } from './lib/exportPdf';
+import { alignBoxes, distributeBoxes, fillPagePositions, type AlignMode } from './lib/layout';
 import { buildCutSvg, contentBounds, printDpi, renderPrintPng } from './lib/exportCricut';
 import { PAGE_SIZES } from './lib/units';
 import { LayersPanel } from './components/LayersPanel';
@@ -180,6 +181,41 @@ export default function App() {
     }
     setRemovedAssets((r) => new Set(r).add(assetId));
   };
+
+  // ---------- arranging ----------
+  /** The space a sticker takes up: its cut line when it has one, otherwise the artwork (relative to x, y). */
+  const footprint = (s: Sticker) => {
+    let x0 = 0, y0 = 0, x1 = s.w, y1 = s.h;
+    for (const p of (s.cut ? outlines.get(s.id) : undefined) ?? [])
+      for (const pt of p) {
+        x0 = Math.min(x0, pt.x); y0 = Math.min(y0, pt.y);
+        x1 = Math.max(x1, pt.x); y1 = Math.max(y1, pt.y);
+      }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+
+  const fillPage = () => {
+    const one = selectedStickers.length === 1 ? selectedStickers[0] : null;
+    if (!one) return;
+    const others = doc.stickers.filter((s) => s.id !== one.id).map((s) => {
+      const f = footprint(s);
+      return { ...f, x: s.x + f.x, y: s.y + f.y };
+    });
+    const spots = fillPagePositions({ footprint: footprint(one), page: { w: pageW, h: pageH }, marginMm: doc.marginMm, gapMm: doc.gapMm, others });
+    if (spots.length <= 1) {
+      addError(spots.length ? 'There is no room on the page for more copies of this sticker.' : 'This sticker is too big to fit inside the page margins.');
+      return;
+    }
+    const copies = spots.slice(1).map((p) => ({ ...one, id: newId('s'), x: round(p.x, 4), y: round(p.y, 4), cut: one.cut ? { ...one.cut } : null }));
+    const moved = { ...one, x: round(spots[0].x, 4), y: round(spots[0].y, 4) };
+    dispatch({ type: 'setStickers', stickers: [...doc.stickers.map((s) => (s.id === one.id ? moved : s)), ...copies] });
+    setSelection([one.id, ...copies.map((c) => c.id)]);
+  };
+
+  const align = (mode: AlignMode) =>
+    dispatch({ type: 'updateStickers', patches: alignBoxes(selectedStickers, mode).map((p) => ({ ...p, x: round(p.x, 4), y: round(p.y, 4) })) });
+  const distribute = (axis: 'horizontal' | 'vertical') =>
+    dispatch({ type: 'updateStickers', patches: distributeBoxes(selectedStickers, axis).map((p) => ({ ...p, x: round(p.x, 4), y: round(p.y, 4) })) });
 
   // ---------- editing commands ----------
   const selectedStickers = doc.stickers.filter((s) => selection.includes(s.id));
@@ -361,6 +397,9 @@ export default function App() {
           onReorder={(direction) => dispatch({ type: 'reorder', ids: selection, direction })}
           onSelectAll={() => setSelection(doc.stickers.map((s) => s.id))}
           onRemoveBackground={() => selectedStickers[0] && setBgAssetId(selectedStickers[0].assetId)}
+          onFillPage={fillPage}
+          onAlign={align}
+          onDistribute={distribute}
         />
         <CutLinePanel
           stickers={doc.stickers}
