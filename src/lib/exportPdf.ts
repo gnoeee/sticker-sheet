@@ -211,8 +211,8 @@ export async function buildPdf(
   return pdf.save();
 }
 
-export function downloadBytes(bytes: Uint8Array, filename: string) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+export function downloadBytes(bytes: Uint8Array, filename: string, type = 'application/pdf') {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;

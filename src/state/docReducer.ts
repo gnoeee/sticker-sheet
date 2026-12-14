@@ -28,6 +28,7 @@ export type DocAction =
   | { type: 'deleteStickers'; ids: string[] }
   | { type: 'reorder'; ids: string[]; direction: 'forward' | 'backward' }
   | { type: 'applyCut'; ids: string[]; cut: CutSettings | null }
+  | { type: 'load'; doc: DocState }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -109,6 +110,8 @@ function applyDoc(doc: DocState, action: DocAction): DocState {
 }
 
 export function historyReducer(state: History, action: DocAction): History {
+  // Opening a project replaces everything and starts a fresh undo history.
+  if (action.type === 'load') return initHistory(action.doc);
   if (action.type === 'undo') {
     if (!state.past.length) return state;
     const prev = state.past[state.past.length - 1];

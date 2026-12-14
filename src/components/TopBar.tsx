@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { PROJECT_EXTENSION } from '../lib/project';
 import { PAGE_SIZES, fromMm, parseCustomSize, round, type LengthUnit } from '../lib/units';
 import type { DocState, GridSettings, PageSetup } from '../state/types';
 
@@ -11,9 +12,14 @@ interface Props {
   onUndo: () => void;
   onRedo: () => void;
   onExport: () => void;
+  onNew: () => void;
+  onOpen: (file: File) => void;
+  onSave: () => void;
+  saveStatus: string;
 }
 
-export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, onExport }: Props) {
+export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, onExport, onNew, onOpen, onSave, saveStatus }: Props) {
+  const openRef = useRef<HTMLInputElement>(null);
   const { page, grid } = doc;
   const [unit, setUnit] = useState<LengthUnit>('mm');
   const [cw, setCw] = useState(String(round(fromMm(page.baseW, 'mm'))));
@@ -56,6 +62,25 @@ export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, 
   return (
     <header className="topbar">
       <span className="brand">Sticker Sheet</span>
+      <div className="group">
+        <button onClick={onNew} title="Start an empty sheet">New</button>
+        <button onClick={() => openRef.current?.click()} title="Open a project you saved earlier">Open…</button>
+        <button onClick={onSave} title="Download your sheet and artwork as one file, to open again later">Save project</button>
+        <input
+          ref={openRef}
+          type="file"
+          data-testid="project-input"
+          accept={`${PROJECT_EXTENSION},.json`}
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) onOpen(f);
+          }}
+        />
+        <span className="hint" data-testid="save-status" style={{ margin: 0 }}>{saveStatus}</span>
+      </div>
+      <span className="sep" />
       <div className="group">
         <label htmlFor="page-size">Page size</label>
         <select id="page-size" value={page.sizeId} onChange={(e) => chooseSize(e.target.value)}>

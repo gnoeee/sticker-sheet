@@ -15,7 +15,10 @@ import { findGapViolations, findMarginViolations, findOffPage, rectPolygon, tran
 import { TopBar } from './components/TopBar';
 import { effectiveDpi, round } from './lib/units';
 import { assetsFromPdfPages, importFile, UserFacingError, type PendingPdf } from './lib/importers';
-import { historyReducer, initHistory, newId, pageDims } from './state/docReducer';
+import { historyReducer, initHistory, initialDoc, newId, pageDims } from './state/docReducer';
+import { normalizeDoc, projectFromFileText, projectToFileText, serializeProject, ProjectError, PROJECT_EXTENSION, type SavedProject } from './lib/project';
+import { restoreAssets } from './lib/restore';
+import { clearAutosave, loadAutosave, saveAutosave } from './lib/storage';
 import type { Asset, Sticker } from './state/types';
 
 export default function App() {
@@ -31,6 +34,85 @@ export default function App() {
   const [bgAssetId, setBgAssetId] = useState<string | null>(null);
 
   const addError = (text: string) => setErrors((e) => [...e, { id: newId('e'), text }]);
+
+  // ---------- saving ----------
+  const [saveStatus, setSaveStatus] = useState('');
+  /** Autosave starts only after the last session has been restored, so it never overwrites it with an empty sheet. */
+  const [autosaveReady, setAutosaveReady] = useState(false);
+  /** What was just loaded: no need to save it again until something changes. */
+  const loadedRef = useRef<{ doc: unknown; assets: unknown } | null>(null);
+
+  const loadProject = useCallback(async (p: SavedProject) => {
+    const { assets: restored, failed } = await restoreAssets(p);
+    const ok = new Set(restored.map((a) => a.id));
+    // Stickers whose artwork could not be read are dropped rather than shown blank.
+    const doc = { ...p.doc, stickers: p.doc.stickers.filter((s) => ok.has(s.assetId)) };
+    setAssetList(restored);
+    dispatch({ type: 'load', doc });
+    loadedRef.current = { doc, assets: restored };
+    setSelection([]);
+    if (failed.length) addError(`Some artwork could not be reopened: ${failed.join(', ')}.`);
+    return { doc, assets: restored };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = await loadAutosave<SavedProject>();
+        if (!cancelled && saved && (saved.assets.length || saved.doc.stickers.length)) {
+          await loadProject({ ...saved, doc: normalizeDoc(saved.doc) });
+          setSaveStatus('Your last sheet was reopened');
+        }
+      } catch (e) {
+        console.warn('autosave could not be read', e);
+      }
+      if (!cancelled) setAutosaveReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loadProject]);
+
+  useEffect(() => {
+    if (!autosaveReady) return;
+    const loaded = loadedRef.current;
+    if (loaded && loaded.doc === doc && loaded.assets === assetList) return;
+    loadedRef.current = null;
+    setSaveStatus('Saving…');
+    const t = setTimeout(() => {
+      saveAutosave(serializeProject(doc, assetList))
+        .then(() => setSaveStatus('Saved in this browser'))
+        .catch(() => setSaveStatus("Couldn't save in this browser – use Save project"));
+    }, 600);
+    return () => clearTimeout(t);
+  }, [doc, assetList, autosaveReady]);
+
+  const newProject = () => {
+    if ((doc.stickers.length || assetList.length) && !window.confirm('Start a new, empty sheet? Your current sheet will be cleared. Use “Save project” first if you want to keep it.')) return;
+    setAssetList([]);
+    dispatch({ type: 'load', doc: initialDoc });
+    setSelection([]);
+    clearAutosave().catch(() => {});
+  };
+
+  const openProject = async (file: File) => {
+    setBusy(true);
+    try {
+      const opened = await loadProject(projectFromFileText(await file.text()));
+      setSaveStatus(`Opened “${file.name}”`);
+      saveAutosave(serializeProject(opened.doc, opened.assets)).catch(() => {});
+    } catch (e) {
+      addError(e instanceof ProjectError ? e.message : `"${file.name}" could not be opened as a project.`);
+      if (!(e instanceof ProjectError)) console.error(e);
+    }
+    setBusy(false);
+  };
+
+  const saveProject = () => {
+    const text = projectToFileText(serializeProject(doc, assetList));
+    downloadBytes(new TextEncoder().encode(text), 'sticker-sheet' + PROJECT_EXTENSION, 'application/json');
+  };
 
   const onFiles = useCallback(async (files: File[]) => {
     setBusy(true);
@@ -223,6 +305,10 @@ export default function App() {
         onUndo={() => dispatch({ type: 'undo' })}
         onRedo={() => dispatch({ type: 'redo' })}
         onExport={() => setExportOpen(true)}
+        onNew={newProject}
+        onOpen={openProject}
+        onSave={saveProject}
+        saveStatus={saveStatus}
       />
       <Library assets={assetList} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} />
       <CanvasView

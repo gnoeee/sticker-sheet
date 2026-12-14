@@ -69,7 +69,7 @@ function fitNatural(wMm: number, hMm: number): { w: number; h: number } {
 }
 
 /** Make a library asset from PNG bytes (also used for background-removed copies). */
-export async function importPng(name: string, bytes: Uint8Array): Promise<Asset> {
+export async function importPng(name: string, bytes: Uint8Array, id = newId('a')): Promise<Asset> {
   const size = pngSize(bytes);
   if (!size) throw new UserFacingError(`"${name}" looks damaged and could not be opened.`);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));
@@ -83,7 +83,7 @@ export async function importPng(name: string, bytes: Uint8Array): Promise<Asset>
   const mask = maskFromSource(img, size.w, size.h);
   const nat = fitNatural((size.w / PNG_DEFAULT_DPI) * 25.4, (size.h / PNG_DEFAULT_DPI) * 25.4);
   return {
-    id: newId('a'),
+    id,
     name,
     kind: 'png',
     bytes,
@@ -97,7 +97,7 @@ export async function importPng(name: string, bytes: Uint8Array): Promise<Asset>
   };
 }
 
-async function importSvg(name: string, bytes: Uint8Array): Promise<Asset> {
+export async function importSvg(name: string, bytes: Uint8Array, id = newId('a')): Promise<Asset> {
   const text = new TextDecoder().decode(bytes);
   const clean = sanitizeSvg(text);
   const cleanBytes = new TextEncoder().encode(clean.text);
@@ -112,7 +112,7 @@ async function importSvg(name: string, bytes: Uint8Array): Promise<Asset> {
   const mask = maskFromSource(img, clean.pxW, clean.pxH);
   const nat = fitNatural(clean.widthMm, clean.heightMm);
   return {
-    id: newId('a'),
+    id,
     name,
     kind: 'svg',
     bytes: cleanBytes,
@@ -148,7 +148,7 @@ async function renderPdfPage(doc: pdfjs.PDFDocumentProxy, index: number, maxPx: 
   return { canvas, widthPt: base.width, heightPt: base.height };
 }
 
-async function openPdf(name: string, bytes: Uint8Array): Promise<PendingPdf> {
+export async function openPdf(name: string, bytes: Uint8Array): Promise<PendingPdf> {
   // pdf-lib must also be able to read it, or export would fail later.
   const { PDFDocument } = await import('pdf-lib');
   try {
@@ -176,16 +176,17 @@ export async function pdfThumbnail(pdf: PendingPdf, index: number): Promise<stri
   return canvas.toDataURL('image/png');
 }
 
-export async function assetsFromPdfPages(pdf: PendingPdf, indices: number[]): Promise<Asset[]> {
+/** `keep` restores saved assets with their original id and name. */
+export async function assetsFromPdfPages(pdf: PendingPdf, indices: number[], keep?: { id: string; name: string }[]): Promise<Asset[]> {
   const out: Asset[] = [];
-  for (const i of indices) {
+  for (const [k, i] of indices.entries()) {
     const { canvas, widthPt, heightPt } = await renderPdfPage(pdf.doc, i, 1400);
     const mask = maskFromSource(canvas, canvas.width, canvas.height);
     const blob: Blob = await new Promise((res) => canvas.toBlob((b) => res(b!), 'image/png'));
     const nat = fitNatural(ptToMm(widthPt), ptToMm(heightPt));
     out.push({
-      id: newId('a'),
-      name: pdf.pageCount > 1 ? `${pdf.name} (page ${i + 1})` : pdf.name,
+      id: keep?.[k]?.id ?? newId('a'),
+      name: keep?.[k]?.name ?? (pdf.pageCount > 1 ? `${pdf.name} (page ${i + 1})` : pdf.name),
       kind: 'pdf',
       bytes: pdf.bytes,
       pageIndex: i,
