@@ -37,6 +37,8 @@ export interface Sticker {
   w: number;
   h: number;
   lockAspect: boolean;
+  /** Degrees, clockwise, around the sticker's centre. Missing = 0. */
+  rotation?: number;
   cut: CutSettings | null;
 }
 

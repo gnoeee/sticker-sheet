@@ -19,7 +19,7 @@ import {
 import { pageDims } from '../state/docReducer';
 import { isRaster, type Asset, type DocState } from '../state/types';
 import { hexToRgb01 } from './color';
-import type { Polygon } from './geometry';
+import { placePolygon, type Placement, type Polygon } from './geometry';
 import { mmToPt } from './units';
 
 export interface ExportOptions {
@@ -116,9 +116,10 @@ export async function buildPdf(
 
   const ops: PDFOperator[] = [];
   const toPt = (xMm: number, yMm: number) => [mmToPt(xMm), pageH - mmToPt(yMm)];
-  const pathOps = (poly: Polygon, dx: number, dy: number) => {
-    poly.forEach((p, i) => {
-      const [x, y] = toPt(dx + p.x, dy + p.y);
+  /** A sticker-local outline, placed (and turned) on the page. */
+  const pathOps = (poly: Polygon, s: Placement) => {
+    placePolygon(poly, s).forEach((p, i) => {
+      const [x, y] = toPt(p.x, p.y);
       ops.push(op(i === 0 ? 'm' : 'l', num(x), num(y)));
     });
     ops.push(op('h'));
@@ -164,7 +165,7 @@ export async function buildPdf(
       if (s.cut?.fill && polys?.length) {
         const [r, g, b] = hexToRgb01(s.cut.fillColor);
         ops.push(op('q'), op('rg', num(r), num(g), num(b)));
-        for (const p of polys) pathOps(p, s.x, s.y);
+        for (const p of polys) pathOps(p, s);
         ops.push(op('f'), op('Q'));
       }
       const x = await getArt(asset);
@@ -173,7 +174,17 @@ export async function buildPdf(
       const W = mmToPt(s.w);
       const H = mmToPt(s.h);
       const m = placementMatrix(x, px, pyTop - H, W, H);
-      ops.push(op('q'), op('cm', ...m.map(numFine)), op('Do', name), op('Q'));
+      ops.push(op('q'));
+      const deg = s.rotation ?? 0;
+      if (deg) {
+        // Turn clockwise (as seen on the page) around the sticker's centre. PDF's y axis points up.
+        const t = (deg * Math.PI) / 180;
+        const [a, b, c, d] = [Math.cos(t), -Math.sin(t), Math.sin(t), Math.cos(t)];
+        const cx = px + W / 2;
+        const cy = pyTop - H / 2;
+        ops.push(op('cm', ...[a, b, c, d, cx - (a * cx + c * cy), cy - (b * cx + d * cy)].map(numFine)));
+      }
+      ops.push(op('cm', ...m.map(numFine)), op('Do', name), op('Q'));
     }
     ops.push(op('EMC'));
   }
@@ -201,7 +212,7 @@ export async function buildPdf(
         op('J', num(1)),
         op('j', num(1)),
       );
-      for (const s of cutStickers) for (const p of outlines.get(s.id)!) pathOps(p, s.x, s.y);
+      for (const s of cutStickers) for (const p of outlines.get(s.id)!) pathOps(p, s);
       ops.push(op('S'), op('Q'));
     }
     ops.push(op('EMC'));

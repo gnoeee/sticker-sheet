@@ -107,6 +107,44 @@ export function rectPolygon(b: Box): Polygon {
   ];
 }
 
+/** A sticker's box and turn: `rotation` is in degrees, clockwise, around the box centre. */
+export interface Placement extends Box {
+  rotation?: number;
+}
+
+/** Turn degrees into the range 0 ≤ r < 360. */
+export const normalizeRotation = (r: number) => ((Math.round(r * 1000) / 1000) % 360 + 360) % 360;
+
+/** Map a point in the sticker's own (unturned) coordinates to the page. */
+export function toPage(s: Placement, p: Pt): Pt {
+  const r = ((s.rotation ?? 0) * Math.PI) / 180;
+  if (!r) return { x: s.x + p.x, y: s.y + p.y };
+  const cx = s.w / 2;
+  const cy = s.h / 2;
+  const dx = p.x - cx;
+  const dy = p.y - cy;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  return { x: s.x + cx + dx * cos - dy * sin, y: s.y + cy + dx * sin + dy * cos };
+}
+
+/** A sticker-local polygon (such as its cut line) as it sits on the page. */
+export const placePolygon = (poly: Polygon, s: Placement): Polygon => poly.map((p) => toPage(s, p));
+
+/** The sticker's artwork rectangle as it sits on the page (turned when rotated). */
+export const placedRect = (s: Placement): Polygon => placePolygon(rectPolygon({ x: 0, y: 0, w: s.w, h: s.h }), s);
+
+/** Smallest upright box around some polygons. */
+export function boundsOf(polys: Polygon[]): Box {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of polys)
+    for (const pt of p) {
+      x0 = Math.min(x0, pt.x); y0 = Math.min(y0, pt.y);
+      x1 = Math.max(x1, pt.x); y1 = Math.max(y1, pt.y);
+    }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 export function translatePolygon(poly: Polygon, dx: number, dy: number): Polygon {
   return poly.map((p) => ({ x: p.x + dx, y: p.y + dy }));
 }

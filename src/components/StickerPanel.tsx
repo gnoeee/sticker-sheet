@@ -2,6 +2,7 @@ import type { StickerPatch } from '../state/docReducer';
 import { isRaster, type Asset, type Sticker } from '../state/types';
 import { NumberField } from './NumberField';
 import type { AlignMode } from '../lib/layout';
+import { normalizeRotation } from '../lib/geometry';
 
 interface Props {
   selected: Sticker[];
@@ -106,6 +107,36 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
       )}
       {selected.length > 0 && (
         <>
+          {one && (
+            <NumberField
+              key={one.id + ':' + (one.rotation ?? 0)}
+              label="Turn"
+              unit="°"
+              value={one.rotation ?? 0}
+              min={-360}
+              max={360}
+              step={1}
+              onCommit={(r) => onUpdate([{ id: one.id, rotation: normalizeRotation(r) }])}
+              id="sticker-rotation"
+            />
+          )}
+          <div className="row">
+            <button
+              aria-label="Turn left 90°"
+              title="Turn left 90°"
+              onClick={() => onUpdate(selected.map((s) => ({ id: s.id, rotation: normalizeRotation((s.rotation ?? 0) - 90) })))}
+            >
+              ↺ 90°
+            </button>
+            <button
+              aria-label="Turn right 90°"
+              title="Turn right 90°"
+              onClick={() => onUpdate(selected.map((s) => ({ id: s.id, rotation: normalizeRotation((s.rotation ?? 0) + 90) })))}
+            >
+              ↻ 90°
+            </button>
+            <span className="hint" style={{ margin: 0 }}>or drag the round handle above the sticker</span>
+          </div>
           <div className="row">
             <button onClick={onDuplicate} title="Ctrl+D">Duplicate</button>
             <button onClick={onDelete} title="Delete key">Delete</button>

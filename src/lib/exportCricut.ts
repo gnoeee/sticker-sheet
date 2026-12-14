@@ -2,7 +2,7 @@
 // they don't read spot colours in PDFs. Instead they take a picture to print
 // and a separate SVG with the cut lines, both the size of the page.
 
-import type { Polygon } from './geometry';
+import { boundsOf, placedRect, placePolygon, type Polygon } from './geometry';
 import type { Asset, DocState } from '../state/types';
 import { pageDims } from '../state/docReducer';
 import { isRaster } from '../state/types';
@@ -29,7 +29,7 @@ export function buildCutSvg(doc: DocState, outlines: Map<string, Polygon[]>): st
     if (!polys?.length) continue;
     const d = polys
       .filter((p) => p.length > 2)
-      .map((p) => 'M' + p.map((pt) => `${f(s.x + pt.x)} ${f(s.y + pt.y)}`).join(' L') + ' Z')
+      .map((p) => 'M' + placePolygon(p, s).map((pt) => `${f(pt.x)} ${f(pt.y)}`).join(' L') + ' Z')
       .join(' ');
     if (d) paths.push(`    <path id="cut-${s.id}" d="${d}"/>`);
   }
@@ -56,16 +56,8 @@ export function printDpi(doc: DocState, wanted = 300): number {
 
 /** Smallest box around everything that prints or cuts, in page mm. */
 export function contentBounds(doc: DocState, outlines: Map<string, Polygon[]>) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const s of doc.stickers) {
-    const pts = (s.cut ? outlines.get(s.id) : undefined)?.flat().map((p) => ({ x: s.x + p.x, y: s.y + p.y })) ?? [];
-    pts.push({ x: s.x, y: s.y }, { x: s.x + s.w, y: s.y + s.h });
-    for (const p of pts) {
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
-      x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
-    }
-  }
-  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  if (!doc.stickers.length) return null;
+  return boundsOf(doc.stickers.flatMap((s) => [placedRect(s), ...((s.cut ? outlines.get(s.id) : undefined) ?? []).map((p) => placePolygon(p, s))]));
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -98,9 +90,14 @@ export async function renderPrintPng(
     const a = assets.get(s.assetId);
     if (!a) continue;
     const polys = s.cut ? outlines.get(s.id) : undefined;
+    // Draw in the sticker's own coordinates, turned around its centre.
+    ctx.save();
+    ctx.translate(s.x + s.w / 2, s.y + s.h / 2);
+    ctx.rotate(((s.rotation ?? 0) * Math.PI) / 180);
+    ctx.translate(-s.w / 2, -s.h / 2);
     if (s.cut?.fill && polys?.length) {
       ctx.beginPath();
-      for (const p of polys) p.forEach((pt, i) => (i ? ctx.lineTo(s.x + pt.x, s.y + pt.y) : ctx.moveTo(s.x + pt.x, s.y + pt.y)));
+      for (const p of polys) p.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y)));
       ctx.closePath();
       ctx.fillStyle = s.cut.fillColor;
       ctx.fill('nonzero');
@@ -109,7 +106,7 @@ export async function renderPrintPng(
     if (a.kind === 'pdf') {
       // Re-render the page at the size it prints, so it stays sharp.
       const page = await renderPdfToCanvas(a.bytes, a.pageIndex ?? 0, Math.min(8000, Math.ceil(targetPx)));
-      ctx.drawImage(page, s.x, s.y, s.w, s.h);
+      ctx.drawImage(page, 0, 0, s.w, s.h);
     } else if (a.kind === 'svg') {
       // Vector: draw an SVG sized to the print resolution.
       const img = await loadImage(a.previewUrl);
@@ -117,10 +114,11 @@ export async function renderPrintPng(
       tmp.width = Math.max(1, Math.round(s.w * pxPerMm));
       tmp.height = Math.max(1, Math.round(s.h * pxPerMm));
       tmp.getContext('2d')!.drawImage(img, 0, 0, tmp.width, tmp.height);
-      ctx.drawImage(tmp, s.x, s.y, s.w, s.h);
+      ctx.drawImage(tmp, 0, 0, s.w, s.h);
     } else if (isRaster(a.kind)) {
-      ctx.drawImage(await loadImage(a.previewUrl), s.x, s.y, s.w, s.h);
+      ctx.drawImage(await loadImage(a.previewUrl), 0, 0, s.w, s.h);
     }
+    ctx.restore();
   }
 
   const blob: Blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/png'));

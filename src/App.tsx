@@ -13,7 +13,7 @@ import { PAGE_SIZES } from './lib/units';
 import { LayersPanel } from './components/LayersPanel';
 import { SpacingPanel } from './components/SpacingPanel';
 import { StickerPanel } from './components/StickerPanel';
-import { findGapViolations, findMarginViolations, findOffPage, rectPolygon, translatePolygon, type Polygon, type Shape } from './lib/geometry';
+import { boundsOf, findGapViolations, findMarginViolations, findOffPage, placedRect, placePolygon, type Polygon, type Shape } from './lib/geometry';
 import { TopBar } from './components/TopBar';
 import { effectiveDpi, round } from './lib/units';
 import { assetsFromPdfPages, importFile, UserFacingError, type PendingPdf } from './lib/importers';
@@ -185,13 +185,9 @@ export default function App() {
   // ---------- arranging ----------
   /** The space a sticker takes up: its cut line when it has one, otherwise the artwork (relative to x, y). */
   const footprint = (s: Sticker) => {
-    let x0 = 0, y0 = 0, x1 = s.w, y1 = s.h;
-    for (const p of (s.cut ? outlines.get(s.id) : undefined) ?? [])
-      for (const pt of p) {
-        x0 = Math.min(x0, pt.x); y0 = Math.min(y0, pt.y);
-        x1 = Math.max(x1, pt.x); y1 = Math.max(y1, pt.y);
-      }
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const cut = (s.cut ? outlines.get(s.id) : undefined) ?? [];
+    const b = boundsOf([placedRect(s), ...cut.map((p) => placePolygon(p, s))]);
+    return { ...b, x: b.x - s.x, y: b.y - s.y };
   };
 
   const fillPage = () => {
@@ -212,10 +208,19 @@ export default function App() {
     setSelection([one.id, ...copies.map((c) => c.id)]);
   };
 
-  const align = (mode: AlignMode) =>
-    dispatch({ type: 'updateStickers', patches: alignBoxes(selectedStickers, mode).map((p) => ({ ...p, x: round(p.x, 4), y: round(p.y, 4) })) });
-  const distribute = (axis: 'horizontal' | 'vertical') =>
-    dispatch({ type: 'updateStickers', patches: distributeBoxes(selectedStickers, axis).map((p) => ({ ...p, x: round(p.x, 4), y: round(p.y, 4) })) });
+  /** Line up / space by the artwork as it looks on the page (turned stickers use their outer box). */
+  const moveByBoxes = (fn: (boxes: { id: string; x: number; y: number; w: number; h: number }[]) => { id: string; x: number; y: number }[]) => {
+    const boxes = selectedStickers.map((s) => ({ id: s.id, ...boundsOf([placedRect(s)]) }));
+    const before = new Map(boxes.map((b) => [b.id, b]));
+    const patches = fn(boxes).map((p) => {
+      const s = selectedStickers.find((o) => o.id === p.id)!;
+      const b = before.get(p.id)!;
+      return { id: p.id, x: round(s.x + p.x - b.x, 4), y: round(s.y + p.y - b.y, 4) };
+    });
+    dispatch({ type: 'updateStickers', patches });
+  };
+  const align = (mode: AlignMode) => moveByBoxes((b) => alignBoxes(b, mode));
+  const distribute = (axis: 'horizontal' | 'vertical') => moveByBoxes((b) => distributeBoxes(b, axis));
 
   // ---------- editing commands ----------
   const selectedStickers = doc.stickers.filter((s) => selection.includes(s.id));
@@ -313,7 +318,7 @@ export default function App() {
       const local = s.cut ? outlines.get(s.id) : undefined;
       return {
         id: s.id,
-        polys: local?.length ? local.map((p) => translatePolygon(p, s.x, s.y)) : [rectPolygon(s)],
+        polys: local?.length ? local.map((p) => placePolygon(p, s)) : [placedRect(s)],
       };
     });
     const gapPairs = findGapViolations(shapes, doc.gapMm);

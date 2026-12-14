@@ -200,3 +200,35 @@ test('Cricut / Silhouette export: a 300 DPI print picture and a matching cut-lin
   }, png.toString('base64'));
   expect(alpha).toEqual({ star: 255, empty: 0, corner: 0 });
 });
+
+test('turned stickers: the panel, the spacing checks and the PDF follow the turn', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  await page.getByTestId('library-item').first().click();
+  await page.getByLabel('Keep proportions').uncheck();
+  await setField(page, 'sticker-width', 60);
+  await setField(page, 'sticker-height', 30);
+  await setField(page, 'sticker-x', 50);
+  await setField(page, 'sticker-y', 50);
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  await page.getByRole('button', { name: 'Turn right 90°' }).click();
+  await expect(page.locator('#sticker-rotation')).toHaveValue('90');
+  await page.getByRole('button', { name: 'Turn left 90°' }).click();
+  await page.getByRole('button', { name: 'Turn left 90°' }).click();
+  await expect(page.locator('#sticker-rotation')).toHaveValue('270');
+  await setField(page, 'sticker-rotation', 90);
+  await expect(page.locator('#sticker-rotation')).toHaveValue('90');
+
+  // Turned 90°, the 60 × 30 sticker stands 30 wide and 60 tall, around the same centre (80, 65).
+  const report = await inspectPdf(readFileSync(await exportPdf(page, 'turned.pdf')));
+  const art = report.placements[0];
+  expect([art.widthMm, art.heightMm].map((v) => Math.round(v * 10) / 10)).toEqual([30, 60]);
+  expect(Math.round((art.leftMm + art.widthMm / 2) * 10) / 10).toBe(80);
+  expect(Math.round((art.topMm + art.heightMm / 2) * 10) / 10).toBe(65);
+  expect(report.cutLine).toBeTruthy();
+
+  // Moved to the top edge, the turned sticker (now 60 tall) pokes into the margin and off the page.
+  await setField(page, 'sticker-y', 0);
+  await expect(page.getByTestId('sticker-panel')).toContainText('off the page');
+});

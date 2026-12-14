@@ -1,7 +1,7 @@
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
-import { snapResize, snapValue, type Box, type Corner, type Polygon } from '../lib/geometry';
+import { boundsOf, normalizeRotation, placedRect, snapResize, snapValue, type Box, type Corner, type Placement, type Polygon } from '../lib/geometry';
 import { pageDims } from '../state/docReducer';
 import type { StickerPatch } from '../state/docReducer';
 import type { Asset, DocState, Sticker } from '../state/types';
@@ -59,9 +59,9 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   /** Positions/sizes while a drag or resize is in progress (not yet committed). */
-  const [live, setLiveState] = useState<Map<string, Box>>(new Map());
-  const liveRef = useRef<Map<string, Box>>(new Map());
-  const setLive = (m: Map<string, Box>) => {
+  const [live, setLiveState] = useState<Map<string, Placement>>(new Map());
+  const liveRef = useRef<Map<string, Placement>>(new Map());
+  const setLive = (m: Map<string, Placement>) => {
     liveRef.current = m;
     setLiveState(m);
   };
@@ -101,7 +101,7 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
     tr.getLayer()?.batchDraw();
   }, [selection, doc.stickers, doc.layers.stickers]);
 
-  const boxOf = (s: Sticker): Box => live.get(s.id) ?? { x: s.x, y: s.y, w: s.w, h: s.h };
+  const boxOf = (s: Sticker): Placement => live.get(s.id) ?? { x: s.x, y: s.y, w: s.w, h: s.h, rotation: s.rotation ?? 0 };
 
   // ---------- zoom & pan ----------
   const zoomAt = (newZoom: number, px: number, py: number) => {
@@ -144,24 +144,25 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   };
 
   const onDragMove = (s: Sticker, e: Konva.KonvaEventObject<DragEvent>) => {
+    // Nodes sit at the sticker's centre (so they turn around it); x/y are the top-left.
     const node = e.target as unknown as Konva.Group;
-    let nx = node.x();
-    let ny = node.y();
+    let nx = node.x() - s.w / 2;
+    let ny = node.y() - s.h / 2;
     if (doc.grid.snap) {
       nx = snapValue(nx, doc.grid.spacingMm);
       ny = snapValue(ny, doc.grid.spacingMm);
-      node.position({ x: nx, y: ny });
+      node.position({ x: nx + s.w / 2, y: ny + s.h / 2 });
     }
     const start = dragStart.current.get(s.id) ?? { x: s.x, y: s.y };
     const dx = nx - start.x;
     const dy = ny - start.y;
-    const next = new Map<string, Box>();
+    const next = new Map<string, Placement>();
     for (const o of doc.stickers) {
       const st = dragStart.current.get(o.id);
       if (!st) continue;
       const pos = { x: st.x + dx, y: st.y + dy };
-      if (o.id !== s.id) nodeRefs.current.get(o.id)?.position(pos);
-      next.set(o.id, { ...pos, w: o.w, h: o.h });
+      if (o.id !== s.id) nodeRefs.current.get(o.id)?.position({ x: pos.x + o.w / 2, y: pos.y + o.h / 2 });
+      next.set(o.id, { ...pos, w: o.w, h: o.h, rotation: o.rotation ?? 0 });
     }
     setLive(next);
   };
@@ -180,12 +181,14 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   };
 
   // ---------- resizing ----------
-  const readNodes = (): Map<string, Box> => {
-    const m = new Map<string, Box>();
+  const readNodes = (): Map<string, Placement> => {
+    const m = new Map<string, Placement>();
     for (const s of selectedStickers) {
       const n = nodeRefs.current.get(s.id);
       if (!n) continue;
-      m.set(s.id, { x: n.x(), y: n.y(), w: s.w * n.scaleX(), h: s.h * n.scaleY() });
+      const w = s.w * n.scaleX();
+      const h = s.h * n.scaleY();
+      m.set(s.id, { x: n.x() - w / 2, y: n.y() - h / 2, w, h, rotation: n.rotation() });
     }
     return m;
   };
@@ -193,7 +196,7 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   const boundBoxFunc = (oldBox: { x: number; y: number; width: number; height: number; rotation: number }, newBox: typeof oldBox) => {
     if (newBox.width < 4 || newBox.height < 4) return oldBox;
     const tr = trRef.current;
-    if (!doc.grid.snap || selection.length !== 1 || !tr) return newBox;
+    if (!doc.grid.snap || selection.length !== 1 || !tr || newBox.rotation || oldBox.rotation) return newBox;
     const anchor = tr.getActiveAnchor() as Corner | null;
     if (!anchor || !['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(anchor)) return newBox;
     const s = selectedStickers[0];
@@ -219,7 +222,7 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
     for (const [id, b] of boxes) {
       const n = nodeRefs.current.get(id)!;
       n.scale({ x: 1, y: 1 });
-      patches.push({ id, x: b.x, y: b.y, w: b.w, h: b.h });
+      patches.push({ id, x: b.x, y: b.y, w: b.w, h: b.h, rotation: normalizeRotation(b.rotation ?? 0) });
     }
     setLive(new Map());
     onUpdate(patches);
@@ -254,7 +257,7 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
   // Extent of the selection (following live drags/resizes), shown on the rulers.
   const highlight = (() => {
     if (!selectedStickers.length) return null;
-    const boxes = selectedStickers.map(boxOf);
+    const boxes = selectedStickers.map((s) => boundsOf([placedRect(boxOf(s))]));
     const x0 = Math.min(...boxes.map((b) => b.x));
     const y0 = Math.min(...boxes.map((b) => b.y));
     const x1 = Math.max(...boxes.map((b) => b.x + b.w));
@@ -326,8 +329,11 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
                   if (n) nodeRefs.current.set(s.id, n);
                   else nodeRefs.current.delete(s.id);
                 }}
-                x={s.x}
-                y={s.y}
+                x={s.x + s.w / 2}
+                y={s.y + s.h / 2}
+                offsetX={s.w / 2}
+                offsetY={s.h / 2}
+                rotation={s.rotation ?? 0}
                 draggable
                 onMouseDown={(e) => handlePointerDown(s, e)}
                 onTouchStart={(e) => handlePointerDown(s, e)}
@@ -355,16 +361,20 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
             const polys = outlines.get(s.id);
             if (!polys || !s.cut) return null;
             const b = boxOf(s);
-            return polys.map((p, i) => (
-              <Line
-                key={s.id + i}
-                points={flat(p, b.x, b.y, b.w / s.w, b.h / s.h)}
-                closed
-                stroke={CUT_COLOR}
-                strokeWidth={1.25}
-                strokeScaleEnabled={false}
-              />
-            ));
+            return (
+              <Group key={s.id} x={b.x + b.w / 2} y={b.y + b.h / 2} rotation={b.rotation ?? 0}>
+                {polys.map((p, i) => (
+                  <Line
+                    key={i}
+                    points={flat(p, -b.w / 2, -b.h / 2, b.w / s.w, b.h / s.h)}
+                    closed
+                    stroke={CUT_COLOR}
+                    strokeWidth={1.25}
+                    strokeScaleEnabled={false}
+                  />
+                ))}
+              </Group>
+            );
           })}
         </Layer>
 
@@ -380,16 +390,19 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
             const b = boxOf(s);
             const color = warnings.offPage.has(s.id) ? '#dc2626' : '#f59e0b';
             const polys = s.cut ? outlines.get(s.id) : undefined;
+            const outer = boundsOf([placedRect(b)]);
             return (
               <Group key={s.id}>
-                {polys && polys.length ? (
-                  polys.map((p, i) => (
-                    <Line key={i} points={flat(p, b.x, b.y, b.w / s.w, b.h / s.h)} closed stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
-                  ))
-                ) : (
-                  <Rect x={b.x} y={b.y} width={b.w} height={b.h} stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
-                )}
-                <Text x={b.x} y={b.y - 16 * px} text={'⚠ ' + tags.join(' · ')} fontSize={11 * px} fill={color} fontStyle="bold" />
+                <Group x={b.x + b.w / 2} y={b.y + b.h / 2} rotation={b.rotation ?? 0}>
+                  {polys && polys.length ? (
+                    polys.map((p, i) => (
+                      <Line key={i} points={flat(p, -b.w / 2, -b.h / 2, b.w / s.w, b.h / s.h)} closed stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
+                    ))
+                  ) : (
+                    <Rect x={-b.w / 2} y={-b.h / 2} width={b.w} height={b.h} stroke={color} strokeWidth={2} dash={[5, 4]} strokeScaleEnabled={false} />
+                  )}
+                </Group>
+                <Text x={outer.x} y={outer.y - 16 * px} text={'⚠ ' + tags.join(' · ')} fontSize={11 * px} fill={color} fontStyle="bold" />
               </Group>
             );
           })}
@@ -398,7 +411,10 @@ export function CanvasView({ doc, assets, selection, outlines, warnings, onSelec
         <Layer>
           <Transformer
             ref={trRef}
-            rotateEnabled={false}
+            rotateEnabled
+            rotationSnaps={[0, 45, 90, 135, 180, 225, 270, 315]}
+            rotationSnapTolerance={4}
+            rotateAnchorOffset={22}
             keepRatio={keepRatio}
             enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
             boundBoxFunc={boundBoxFunc}
