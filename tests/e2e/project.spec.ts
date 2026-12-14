@@ -13,10 +13,10 @@ test('the sheet comes back after reloading the page', async ({ page }) => {
   await page.getByRole('button', { name: 'Add cut lines' }).click();
   await page.locator('#page-margin').fill('8');
   await page.locator('#page-margin').press('Enter');
-  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'saved');
 
   await page.reload();
-  await expect(page.getByTestId('save-status')).toHaveText('Your last sheet was reopened');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'reopened');
   await expect(page.getByTestId('library-item')).toHaveCount(3);
   await expect(page.locator('#page-margin')).toHaveValue('8');
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
@@ -61,12 +61,12 @@ test('an opened project is what comes back after reloading', async ({ page }) =>
   // Change the sheet, then open the saved file and reload.
   await page.getByTestId('file-input').setInputFiles([fx('heart.png')]);
   await expect(page.getByTestId('library-item')).toHaveCount(2);
-  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'saved');
   await page.getByTestId('project-input').setInputFiles(saved);
   await expect(page.getByTestId('library-item')).toHaveCount(1);
-  await expect(page.getByTestId('save-status')).toContainText('Opened');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'opened');
   await page.waitForTimeout(300);
   await page.reload();
-  await expect(page.getByTestId('save-status')).toHaveText('Your last sheet was reopened');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'reopened');
   await expect(page.getByTestId('library-item')).toHaveCount(1);
 });

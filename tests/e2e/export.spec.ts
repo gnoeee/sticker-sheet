@@ -337,7 +337,7 @@ test('several sheets: tabs, a page per sheet in the PDF, kept after reloading', 
   expect((await inspectPdf(readFileSync(await download.path()))).pages).toBe(1);
 
   // Sheets are saved in the browser.
-  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'saved');
   await page.reload();
   await expect(page.getByRole('tab')).toHaveCount(2);
   await page.getByRole('tab', { name: 'Sheet 2' }).click();
@@ -391,9 +391,9 @@ test('text stickers: add, cut line follows the letters, edit, export and reopen'
   expect(report.cutLine.segments).toBeGreaterThan(10);
 
   // Still editable after reloading.
-  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'saved');
   await page.reload();
-  await expect(page.getByTestId('save-status')).toHaveText('Your last sheet was reopened');
+  await expect(page.locator('.app')).toHaveAttribute('data-save-state', 'reopened');
   await page.keyboard.press('Control+a');
   await panel.getByRole('button', { name: 'Edit text…' }).click();
   await expect(page.getByRole('dialog', { name: 'Edit text' }).getByLabel('Text')).toHaveValue('Hi');

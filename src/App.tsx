@@ -56,7 +56,9 @@ export default function App() {
 
 
   // ---------- saving ----------
-  const [saveStatus, setSaveStatus] = useState('');
+  /** Not shown; kept on the page (data-save-state) so tests can wait for saving to finish. */
+  const [saveStatus, setSaveStatus] = useState<'' | 'reopened' | 'opened' | 'saving' | 'saved' | 'failed'>('');
+  const saveFailWarned = useRef(false);
   /** Autosave starts only after the last session has been restored, so it never overwrites it with an empty sheet. */
   const [autosaveReady, setAutosaveReady] = useState(false);
   /** What was just loaded: no need to save it again until something changes. */
@@ -84,7 +86,7 @@ export default function App() {
         const saved = await loadAutosave<SavedProject>();
         if (!cancelled && saved && (saved.assets.length || saved.doc.stickers.length)) {
           await loadProject({ ...saved, doc: normalizeDoc(saved.doc) });
-          setSaveStatus('Your last sheet was reopened');
+          setSaveStatus('reopened');
         }
       } catch (e) {
         console.warn('autosave could not be read', e);
@@ -101,11 +103,17 @@ export default function App() {
     const loaded = loadedRef.current;
     if (loaded && loaded.doc === doc && loaded.assets === assetList && !removedAssets.size) return;
     loadedRef.current = null;
-    setSaveStatus('Saving…');
+    setSaveStatus('saving');
     const t = setTimeout(() => {
       saveAutosave(serializeProject(doc, libraryAssets))
-        .then(() => setSaveStatus('Saved in this browser'))
-        .catch(() => setSaveStatus("Couldn't save in this browser – use Save project"));
+        .then(() => setSaveStatus('saved'))
+        .catch(() => {
+          setSaveStatus('failed');
+          if (!saveFailWarned.current) {
+            saveFailWarned.current = true;
+            addError("Your sheet couldn't be saved in this browser. Use “Save project” to keep a copy.");
+          }
+        });
     }, 600);
     return () => clearTimeout(t);
   }, [doc, libraryAssets, autosaveReady]);
@@ -123,7 +131,7 @@ export default function App() {
     setBusy(true);
     try {
       const opened = await loadProject(projectFromFileText(await file.text()));
-      setSaveStatus(`Opened “${file.name}”`);
+      setSaveStatus('opened');
       saveAutosave(serializeProject(opened.doc, opened.assets)).catch(() => {});
     } catch (e) {
       addError(e instanceof ProjectError ? e.message : `"${file.name}" could not be opened as a project.`);
@@ -402,6 +410,7 @@ export default function App() {
   return (
     <div
       className="app"
+      data-save-state={saveStatus}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
@@ -424,7 +433,6 @@ export default function App() {
         onNew={newProject}
         onOpen={openProject}
         onSave={saveProject}
-        saveStatus={saveStatus}
       />
       <Library assets={libraryAssets} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} onRemove={removeAsset} onAddText={() => setTextDialog('new')} />
       <CanvasView

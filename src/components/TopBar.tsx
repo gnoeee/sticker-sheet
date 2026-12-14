@@ -15,10 +15,9 @@ interface Props {
   onNew: () => void;
   onOpen: (file: File) => void;
   onSave: () => void;
-  saveStatus: string;
 }
 
-export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, onExport, onNew, onOpen, onSave, saveStatus }: Props) {
+export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, onExport, onNew, onOpen, onSave }: Props) {
   const openRef = useRef<HTMLInputElement>(null);
   const { page, grid } = doc;
   const [unit, setUnit] = useState<LengthUnit>('mm');
@@ -78,7 +77,6 @@ export function TopBar({ doc, canUndo, canRedo, onPage, onGrid, onUndo, onRedo, 
             if (f) onOpen(f);
           }}
         />
-        <span className="hint" data-testid="save-status" style={{ margin: 0 }}>{saveStatus}</span>
       </div>
       <span className="sep" />
       <div className="group">
