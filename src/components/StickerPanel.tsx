@@ -16,12 +16,13 @@ interface Props {
   onReorder: (dir: 'forward' | 'backward') => void;
   onSelectAll: () => void;
   onRemoveBackground: () => void;
+  onEditText: () => void;
   onFillPage: () => void;
   onAlign: (mode: AlignMode) => void;
   onDistribute: (axis: 'horizontal' | 'vertical') => void;
 }
 
-export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll, onRemoveBackground, onFillPage, onAlign, onDistribute }: Props) {
+export function StickerPanel({ selected, total, assets, messages, onUpdate, onDuplicate, onDelete, onReorder, onSelectAll, onRemoveBackground, onEditText, onFillPage, onAlign, onDistribute }: Props) {
   const one = selected.length === 1 ? selected[0] : null;
   const asset = one ? assets.get(one.assetId) : undefined;
 
@@ -91,7 +92,11 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
             </label>
           </div>
           <p className="hint">Untick to stretch the picture freely.</p>
-          {isRaster(asset?.kind) ? (
+          {asset?.text ? (
+            <div className="row">
+              <button onClick={onEditText}>Edit text…</button>
+            </div>
+          ) : isRaster(asset?.kind) ? (
             <div className="row">
               <button onClick={onRemoveBackground}>Remove background…</button>
             </div>

@@ -1,4 +1,5 @@
 // Document model. Every length is in millimetres.
+import type { TextSpec } from '../lib/textArt';
 
 export type Orientation = 'portrait' | 'landscape';
 
@@ -112,6 +113,8 @@ export interface Asset {
   pixelH?: number;
   mask: AlphaMask;
   hasTransparency: boolean;
+  /** Text stickers: the settings they were drawn from, so they can be edited. */
+  text?: TextSpec;
 }
 
 export const DEFAULT_CUT: CutSettings = {

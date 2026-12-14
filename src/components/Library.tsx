@@ -8,9 +8,10 @@ interface Props {
   onFiles: (files: File[]) => void;
   onPlace: (assetId: string) => void;
   onRemove: (assetId: string) => void;
+  onAddText: () => void;
 }
 
-export function Library({ assets, busy, onFiles, onPlace, onRemove }: Props) {
+export function Library({ assets, busy, onFiles, onPlace, onRemove, onAddText }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
 
@@ -55,6 +56,9 @@ export function Library({ assets, busy, onFiles, onPlace, onRemove }: Props) {
             if (files.length) onFiles(files);
           }}
         />
+        <div className="row">
+          <button onClick={onAddText} title="Make a sticker from words">Add text…</button>
+        </div>
         {assets.length > 0 && <p className="hint">Click a picture to add it to the page, or drag it where you want it.</p>}
         <div className="library" data-testid="library">
           {assets.map((a) => (

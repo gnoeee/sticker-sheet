@@ -11,7 +11,7 @@ export async function restoreAssets(p: SavedProject): Promise<{ assets: Asset[];
     const bytes = p.blobs[a.blob];
     try {
       if (!bytes) throw new Error('missing');
-      if (a.kind === 'png') assets.push(await importPng(a.name, bytes, a.id));
+      if (a.kind === 'png') assets.push({ ...(await importPng(a.name, bytes, a.id)), ...(a.text ? { text: a.text } : {}) });
       else if (a.kind === 'jpg') assets.push(await importJpg(a.name, bytes, a.id));
       else if (a.kind === 'svg') assets.push(await importSvg(a.name, bytes, a.id));
       else {

@@ -7,6 +7,7 @@ import { outlineForSticker, sheetCutPolygon } from './lib/cutline';
 import { bleedImageFor, bleedOutline, type BleedImage } from './lib/bleed';
 import { SheetCutPanel } from './components/SheetCutPanel';
 import { BackgroundDialog } from './components/BackgroundDialog';
+import { TextDialog } from './components/TextDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { buildPdf, downloadBytes } from './lib/exportPdf';
 import { alignBoxes, distributeBoxes, fillPagePositions, type AlignMode } from './lib/layout';
@@ -37,6 +38,8 @@ export default function App() {
   const [pdfQueue, setPdfQueue] = useState<PendingPdf[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [bgAssetId, setBgAssetId] = useState<string | null>(null);
+  /** Text dialog: 'new', or the id of the text picture being edited. */
+  const [textDialog, setTextDialog] = useState<string | null>(null);
   /**
    * Pictures removed from the library. They are kept in memory so Undo can bring back
    * stickers that used them; such a picture shows in the library again while it is in use.
@@ -149,8 +152,8 @@ export default function App() {
     setBusy(false);
   }, []);
 
-  const placeAsset = (assetId: string, cx?: number, cy?: number) => {
-    const a = assets.get(assetId);
+  const placeAsset = (assetId: string, cx?: number, cy?: number, fresh?: Asset) => {
+    const a = fresh ?? assets.get(assetId);
     if (!a) return;
     const { w: pw, h: ph } = pageDims(doc.page);
     // Shrink to fit inside the printable area if the art is bigger than the page.
@@ -423,7 +426,7 @@ export default function App() {
         onSave={saveProject}
         saveStatus={saveStatus}
       />
-      <Library assets={libraryAssets} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} onRemove={removeAsset} />
+      <Library assets={libraryAssets} busy={busy} onFiles={onFiles} onPlace={(id) => placeAsset(id)} onRemove={removeAsset} onAddText={() => setTextDialog('new')} />
       <CanvasView
         doc={doc}
         assets={assets}
@@ -458,6 +461,7 @@ export default function App() {
           onReorder={(direction) => dispatch({ type: 'reorder', ids: selection, direction })}
           onSelectAll={() => setSelection(doc.stickers.map((s) => s.id))}
           onRemoveBackground={() => selectedStickers[0] && setBgAssetId(selectedStickers[0].assetId)}
+          onEditText={() => selectedStickers[0] && setTextDialog(selectedStickers[0].assetId)}
           onFillPage={fillPage}
           onAlign={align}
           onDistribute={distribute}
@@ -498,6 +502,31 @@ export default function App() {
             const ids = selectedStickers.filter((s) => s.assetId === bgAssetId).map((s) => s.id);
             dispatch({ type: 'updateStickers', patches: ids.map((id) => ({ id, assetId: newAsset.id })) });
             setBgAssetId(null);
+          }}
+        />
+      )}
+      {textDialog && (
+        <TextDialog
+          initial={textDialog === 'new' ? undefined : assets.get(textDialog)?.text}
+          onCancel={() => setTextDialog(null)}
+          onDone={(asset) => {
+            setAssetList((l) => [...l, asset]);
+            if (textDialog === 'new') {
+              placeAsset(asset.id, undefined, undefined, asset);
+            } else {
+              // Swap the selected stickers to the new text, keeping their letter height (undoable).
+              const old = textDialog;
+              const ratio = asset.naturalW / asset.naturalH;
+              const using = selectedStickers.filter((s) => s.assetId === old);
+              dispatch({
+                type: 'updateStickers',
+                patches: using.map((s) => ({ id: s.id, assetId: asset.id, w: round(s.h * ratio, 4), x: round(s.x + (s.w - s.h * ratio) / 2, 4) })),
+              });
+              // The old text leaves the library unless another sticker still uses it.
+              const stillUsed = allSheets(doc).flat().some((s) => s.assetId === old && !using.includes(s));
+              if (!stillUsed) setRemovedAssets((r) => new Set(r).add(old));
+            }
+            setTextDialog(null);
           }}
         />
       )}

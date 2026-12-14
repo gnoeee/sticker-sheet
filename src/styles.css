@@ -135,3 +135,9 @@ input.invalid { border-color: var(--error); }
 .sheet-tab { border-radius: 6px; white-space: nowrap; }
 .sheet-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .sheet-tabs > button { white-space: nowrap; }
+
+.text-preview {
+  margin: 10px 0; min-height: 120px; max-height: 240px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 6px; background: repeating-conic-gradient(#e5e7eb 0% 25%, #fff 0% 50%) 50% / 16px 16px;
+}
+.text-preview canvas { max-width: 100%; max-height: 230px; }

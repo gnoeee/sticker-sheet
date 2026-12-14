@@ -2,6 +2,7 @@
 // Used for the browser's autosave (IndexedDB) and for "Save project" files.
 
 import { initialDoc } from '../state/docReducer';
+import type { TextSpec } from './textArt';
 import { DEFAULT_CUT, type Asset, type AssetKind, type DocState, type Sticker } from '../state/types';
 
 export const PROJECT_APP = 'sticker-sheet';
@@ -13,6 +14,8 @@ export interface SavedAsset {
   name: string;
   kind: AssetKind;
   pageIndex?: number;
+  /** Text stickers: how to draw them again when edited. */
+  text?: TextSpec;
   /** Index into `blobs`. Pages of one PDF share the same blob. */
   blob: number;
 }
@@ -37,7 +40,7 @@ export function serializeProject(doc: DocState, assets: Asset[]): SavedProject {
       blobs.push(a.bytes);
       index.set(a.bytes, i);
     }
-    return { id: a.id, name: a.name, kind: a.kind, pageIndex: a.pageIndex, blob: i };
+    return { id: a.id, name: a.name, kind: a.kind, pageIndex: a.pageIndex, text: a.text, blob: i };
   });
   return { app: PROJECT_APP, version: PROJECT_VERSION, savedAt: new Date().toISOString(), doc, assets: saved, blobs };
 }

@@ -353,3 +353,48 @@ test('several sheets: tabs, a page per sheet in the PDF, kept after reloading', 
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('tab')).toHaveCount(3);
 });
+
+test('text stickers: add, cut line follows the letters, edit, export and reopen', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Add text…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add text' });
+  await expect(dialog.getByRole('button', { name: 'Add to page' })).toBeDisabled();
+  await dialog.getByLabel('Text').fill('Hello\nWorld');
+  await dialog.getByLabel('Font').selectOption({ label: 'Bold poster (Impact)' });
+  await expect(dialog.getByTestId('text-preview').locator('canvas')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add to page' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // It is in the library and placed on the page, selected.
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+  const panel = page.getByTestId('sticker-panel');
+  await expect(panel).toContainText('Text: “Hello World”');
+  const h = Number(await page.locator('#sticker-height').inputValue());
+
+  // A contour cut line traces the letters (no rounded-rectangle fallback).
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+  await expect(page.getByTestId('cut-panel')).not.toContainText('rounded rectangle');
+
+  // Edit: new words, same letter height; the old text leaves the library.
+  await panel.getByRole('button', { name: 'Edit text…' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit text' });
+  await expect(edit.getByLabel('Text')).toHaveValue('Hello\nWorld');
+  await edit.getByLabel('Text').fill('Hi');
+  await edit.getByRole('button', { name: 'Update text' }).click();
+  await expect(panel).toContainText('Text: “Hi”');
+  await expect(page.locator('#sticker-height')).toHaveValue(String(h));
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+
+  // Exported as a picture on the Stickers layer, with its cut line.
+  const report = await inspectPdf(readFileSync(await exportPdf(page, 'text.pdf')));
+  expect(report.placements.filter((p) => p.kind === 'bitmap')).toHaveLength(1);
+  expect(report.cutLine.segments).toBeGreaterThan(10);
+
+  // Still editable after reloading.
+  await expect(page.getByTestId('save-status')).toHaveText('Saved in this browser');
+  await page.reload();
+  await expect(page.getByTestId('save-status')).toHaveText('Your last sheet was reopened');
+  await page.keyboard.press('Control+a');
+  await panel.getByRole('button', { name: 'Edit text…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit text' }).getByLabel('Text')).toHaveValue('Hi');
+});
