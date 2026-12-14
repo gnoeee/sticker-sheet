@@ -114,3 +114,30 @@ describe('boundary tracing', () => {
     expect(traceLoops(fg, 2, 2)).toHaveLength(2);
   });
 });
+
+describe('fill in gaps', () => {
+  // Two 10 mm squares, 6 mm apart, on a 26 × 10 mm artwork.
+  const W = 26, H = 10, px = 10; // 10 px per mm
+  const data = new Uint8Array(W * px * H * px);
+  for (let y = 0; y < H * px; y++)
+    for (let x = 0; x < W * px; x++) if (x < 10 * px || x >= 16 * px) data[y * W * px + x] = 255;
+  const mask = { width: W * px, height: H * px, data };
+  const trace = (fillGapsMm: number) => traceContour(mask, { widthMm: W, heightMm: H, offsetMm: 2, smoothness: 0, fillGapsMm });
+  const xs = (polys: { x: number; y: number }[][]) => polys.flat().map((p) => p.x);
+
+  it('leaves a gap wider than twice the setting alone', () => {
+    expect(trace(0)).toHaveLength(2);
+    expect(trace(0.5)).toHaveLength(2);
+  });
+  it('bridges a narrow gap into one cut line', () => {
+    expect(trace(2)).toHaveLength(1);
+  });
+  it('keeps the normal distance from the artwork on the outer edges', () => {
+    const polys = trace(3);
+    expect(Math.min(...xs(polys))).toBeCloseTo(-2, 0);
+    expect(Math.max(...xs(polys))).toBeCloseTo(28, 0);
+    const ys = polys.flat().map((p) => p.y);
+    expect(Math.min(...ys)).toBeCloseTo(-2, 0);
+    expect(Math.max(...ys)).toBeCloseTo(12, 0);
+  });
+});

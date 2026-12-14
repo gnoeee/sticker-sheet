@@ -96,7 +96,7 @@ export function computeOutline(
       "This artwork has no see-through background, so its edge can't be traced. A rounded rectangle was used instead. Try “Remove background” in the Selected sticker panel, or use a PNG with a transparent background, to get a shaped cut line.",
     );
   }
-  const polys = traceContour(art.mask, { widthMm: w, heightMm: h, offsetMm: cut.offsetMm, smoothness: cut.smoothness });
+  const polys = traceContour(art.mask, { widthMm: w, heightMm: h, offsetMm: cut.offsetMm, smoothness: cut.smoothness, fillGapsMm: cut.fillGapsMm ?? 0 });
   if (!polys.length) return fallback('No visible artwork was found to trace, so a rounded rectangle was used instead.');
   return { polys };
 }

@@ -398,3 +398,43 @@ test('text stickers: add, cut line follows the letters, edit, export and reopen'
   await panel.getByRole('button', { name: 'Edit text…' }).click();
   await expect(page.getByRole('dialog', { name: 'Edit text' }).getByLabel('Text')).toHaveValue('Hi');
 });
+
+test('fill in gaps: a picture above its text gets one cut line instead of a pinched one', async ({ page }) => {
+  await page.goto('./');
+  // A logo-like picture: a round "globe" above a band of "text", a small gap between them.
+  const b64 = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 600;
+    c.height = 600;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#555';
+    ctx.beginPath();
+    ctx.arc(300, 200, 190, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(40, 440, 520, 120);
+    const blob: Blob = await new Promise((r) => c.toBlob((b) => r(b!), 'image/png'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = '';
+    for (const x of bytes) s += String.fromCharCode(x);
+    return btoa(s);
+  });
+  await page.getByTestId('file-input').setInputFiles([{ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') }]);
+  await page.getByTestId('library-item').first().click();
+  await setField(page, 'sticker-width', 60); // gap between globe and text ≈ 5 mm
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  const cutPaths = async () => {
+    await page.getByRole('button', { name: 'Export PDF' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+    await dialog.getByLabel('Cricut or Silhouette').check();
+    await dialog.getByLabel('Print picture (PNG)').uncheck();
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download files' }).click()]);
+    // One path per sticker; each closed outline in it ends with Z.
+    return (readFileSync(await download.path(), 'utf8').match(/ Z/g) ?? []).length;
+  };
+
+  expect(await cutPaths()).toBe(2); // globe and text cut separately (2 mm each side of a 5 mm gap)
+  await setField(page, 'cut-fill-gaps', 4);
+  expect(await cutPaths()).toBe(1); // one outline bridging the gap
+  await expect(page.locator('#cut-distance')).toHaveValue('2'); // border distance unchanged
+});

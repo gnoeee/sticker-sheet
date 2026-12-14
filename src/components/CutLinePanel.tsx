@@ -93,6 +93,16 @@ export function CutLinePanel({ stickers, selected, notes, onApply }: Props) {
             <span>{cut.smoothness}</span>
           </div>
           <p className="hint">Higher = rounder curves, ignores tiny details.</p>
+          <NumberField
+            id="cut-fill-gaps"
+            label="Fill in gaps"
+            value={cut.fillGapsMm ?? 0}
+            min={0}
+            max={15}
+            step={0.5}
+            onCommit={(v) => change({ fillGapsMm: v })}
+            hint="Bridges narrow notches and gaps in the cut line (for example between a picture and its text) without making the border wider elsewhere. Try 3–6 mm. 0 = off."
+          />
         </>
       ) : (
         <>

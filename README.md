@@ -105,7 +105,7 @@ The cut line is the pink line your cutting machine (Cricut, Silhouette, Roland, 
 
 1. Choose **Apply to**: the selected sticker(s) or all stickers.
 2. Choose a **Shape**:
-   - **Follow the artwork** – traces around your picture. **Cut line distance** sets how far outside the art it sits (2 mm to start). **Smoothness** rounds off small wiggles. Holes inside the art are ignored, and separate pieces join into one outline once they get close enough to touch.
+   - **Follow the artwork** – traces around your picture. **Cut line distance** sets how far outside the art it sits (2 mm to start). **Smoothness** rounds off small wiggles. Holes inside the art are ignored, and separate pieces join into one outline once they get close enough to touch. **Fill in gaps** bridges narrow notches and gaps in the line, for example between a logo and the text under it, so you don't get a thin, pinched cut there; the border stays at the normal distance everywhere else. Try 3–6 mm.
    - **Simple shape** – circle, oval, square, rectangle or rounded rectangle, with **Padding** and **Corner radius**.
 3. Optional: tick **Background fill** to fill the space between your art and the cut line with a colour. Click one of the colour dots, use the rainbow dot to pick any colour, or type a colour code such as `#ff8800`. Each sticker can have its own colour: select it, choose **Selected sticker**, then pick the colour.
 4. Optional: **Bleed** prints colour a little past the cut line (1 mm is plenty), so a cut that is slightly off doesn't leave a thin white edge. With a background fill the fill colour reaches further; without one, the colours at the edge of your artwork are stretched outward.

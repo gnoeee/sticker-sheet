@@ -20,6 +20,8 @@ export interface CutSettings {
   offsetMm: number;
   /** Contour mode: 0 (follow every detail) … 100 (very smooth). */
   smoothness: number;
+  /** Contour mode: bridge notches and gaps narrower than about twice this, mm (0 = off). */
+  fillGapsMm: number;
   /** Preset mode. */
   shape: PresetShape;
   paddingMm: number;
@@ -121,6 +123,7 @@ export const DEFAULT_CUT: CutSettings = {
   mode: 'contour',
   offsetMm: 2,
   smoothness: 40,
+  fillGapsMm: 0,
   shape: 'rounded',
   paddingMm: 2,
   cornerRadiusMm: 3,

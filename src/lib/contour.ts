@@ -26,6 +26,11 @@ export interface ContourOptions {
   threshold?: number;
   /** Longest grid side in cells (precision vs. speed). */
   maxGrid?: number;
+  /**
+   * Bridge notches and gaps in the cut line narrower than about twice this (mm),
+   * without moving the line further from the artwork elsewhere. 0 = off.
+   */
+  fillGapsMm?: number;
 }
 
 const INF = 1e20;
@@ -216,10 +221,11 @@ function rdp(pts: Polygon, tol: number): Polygon {
 export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
   const { widthMm: W, heightMm: H } = opts;
   const offset = Math.max(0, opts.offsetMm);
+  const gap = Math.max(0, opts.fillGapsMm ?? 0);
   const threshold = opts.threshold ?? 128;
   const maxGrid = opts.maxGrid ?? 420;
   const res = Math.max(W, H) / maxGrid; // mm per cell
-  const pad = Math.ceil(offset / res) + 2;
+  const pad = Math.ceil((offset + gap) / res) + 2;
   const gw = Math.ceil(W / res) + 2 * pad;
   const gh = Math.ceil(H / res) + 2 * pad;
 
@@ -242,14 +248,30 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
   }
   if (!any) return [];
 
-  // 2. Grow by the offset.
+  // 2. Grow by the offset. To fill gaps, grow further by the gap size and then
+  //    shrink back by it ("closing"): narrow notches stay filled, the rest returns
+  //    to the normal distance.
   let grown = fg;
-  if (offset > 0) {
+  if (offset + gap > 0) {
     const dist2 = distanceTransform(fg, gw, gh);
-    const r = offset / res;
+    const r = (offset + gap) / res;
     const r2 = r * r;
     grown = new Uint8Array(gw * gh);
     for (let i = 0; i < grown.length; i++) grown[i] = dist2[i] <= r2 ? 1 : 0;
+  }
+  if (gap > 0) {
+    const outside = new Uint8Array(gw * gh);
+    for (let i = 0; i < outside.length; i++) outside[i] = grown[i] ? 0 : 1;
+    const toOutside2 = distanceTransform(outside, gw, gh);
+    const g = gap / res;
+    const g2 = g * g;
+    for (let i = 0; i < grown.length; i++) if (grown[i] && toOutside2[i] <= g2) grown[i] = 0;
+    // Never cut closer to the artwork than the plain offset would.
+    if (offset > 0) {
+      const d2 = distanceTransform(fg, gw, gh);
+      const r2 = (offset / res) ** 2;
+      for (let i = 0; i < grown.length; i++) if (d2[i] <= r2) grown[i] = 1;
+    } else for (let i = 0; i < grown.length; i++) if (fg[i]) grown[i] = 1;
   }
 
   // 3. Trace, keep outer loops only (holes are ignored).
