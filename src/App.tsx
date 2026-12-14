@@ -7,6 +7,7 @@ import { outlineForSticker } from './lib/cutline';
 import { BackgroundDialog } from './components/BackgroundDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { buildPdf, downloadBytes } from './lib/exportPdf';
+import { buildCutSvg, contentBounds, printDpi, renderPrintPng } from './lib/exportCricut';
 import { PAGE_SIZES } from './lib/units';
 import { LayersPanel } from './components/LayersPanel';
 import { SpacingPanel } from './components/SpacingPanel';
@@ -408,10 +409,20 @@ export default function App() {
           stickerCount={doc.stickers.length}
           cutCount={doc.stickers.filter((s) => s.cut).length}
           warningCount={new Set([...messages.keys()]).size}
+          printDpi={printDpi(doc)}
+          contentSize={contentBounds(doc, outlines)}
           onCancel={() => setExportOpen(false)}
-          onExport={async (layers) => {
-            const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines });
-            downloadBytes(bytes, 'sticker-sheet.pdf');
+          onExport={async (format, layers) => {
+            if (format === 'pdf') {
+              const bytes = await buildPdf(doc, assets, outlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines });
+              downloadBytes(bytes, 'sticker-sheet.pdf');
+            } else {
+              if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc)), 'sticker-sheet-print.png', 'image/png');
+              if (layers.cutLines) {
+                if (layers.stickers) await new Promise((r) => setTimeout(r, 400)); // browsers may block two downloads at once
+                downloadBytes(new TextEncoder().encode(buildCutSvg(doc, outlines)), 'sticker-sheet-cut.svg', 'image/svg+xml');
+              }
+            }
             setExportOpen(false);
           }}
         />

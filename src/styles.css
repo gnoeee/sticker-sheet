@@ -120,3 +120,6 @@ input.invalid { border-color: var(--error); }
 .asset:hover .asset-remove, .asset:focus-within .asset-remove, .asset-remove:focus-visible { opacity: 1; }
 .asset-remove:hover { background: #fee2e2; border-color: #f87171; color: #b91c1c; }
 @media (hover: none) { .asset-remove { opacity: 1; } }
+
+.radio-col { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 10px; }
+.radio-col label { line-height: 1.35; }

@@ -233,6 +233,16 @@ export async function openPdf(name: string, bytes: Uint8Array): Promise<PendingP
   }
 }
 
+/** Render one page of a PDF file to a canvas, longest side `maxPx` (used for picture exports). */
+export async function renderPdfToCanvas(bytes: Uint8Array, pageIndex: number, maxPx: number): Promise<HTMLCanvasElement> {
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  try {
+    return (await renderPdfPage(await task.promise, pageIndex, maxPx)).canvas;
+  } finally {
+    await task.destroy();
+  }
+}
+
 export async function pdfThumbnail(pdf: PendingPdf, index: number): Promise<string> {
   const { canvas } = await renderPdfPage(pdf.doc, index, 220);
   return canvas.toDataURL('image/png');

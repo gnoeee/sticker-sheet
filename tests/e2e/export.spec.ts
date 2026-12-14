@@ -160,3 +160,43 @@ test('JPG photos: placed at full resolution, sideways phone photos turned uprigh
   expect(images.map((p) => p.imagePixels)).toEqual(['600x300', '300x600']);
   expect(images.map((p) => Math.round(p.widthMm * 10) / 10)).toEqual([50.8, 25.4]);
 });
+
+test('Cricut / Silhouette export: a 300 DPI print picture and a matching cut-line SVG', async ({ page }) => {
+  await buildSheet(page);
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+  await dialog.getByLabel('Cricut or Silhouette').check();
+  await expect(dialog).toContainText('300 DPI');
+  const downloads: import('@playwright/test').Download[] = [];
+  page.on('download', (d) => downloads.push(d));
+  await dialog.getByRole('button', { name: 'Download files' }).click();
+  await expect.poll(() => downloads.length).toBe(2);
+  expect(downloads.map((d) => d.suggestedFilename()).sort()).toEqual(['sticker-sheet-cut.svg', 'sticker-sheet-print.png']);
+
+  const png = readFileSync(await downloads.find((d) => d.suggestedFilename().endsWith('.png'))!.path());
+  const svg = readFileSync(await downloads.find((d) => d.suggestedFilename().endsWith('.svg'))!.path(), 'utf8');
+
+  // A4 at 300 DPI, with the resolution recorded in the file.
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([2480, 3508]);
+  expect(png.includes(Buffer.from('pHYs'))).toBe(true);
+
+  // Cut file: page-sized, one outline per sticker.
+  expect(svg).toContain('width="210mm" height="297mm"');
+  expect(svg.match(/<path /g)).toHaveLength(3);
+
+  // Stickers are drawn where they sit on the page; everything else is see-through.
+  const alpha = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + b64;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const at = (xMm: number, yMm: number) => ctx.getImageData(Math.round((xMm / 25.4) * 300), Math.round((yMm / 25.4) * 300), 1, 1).data[3];
+    // Star is at x 110 mm, y 20 mm, 50 mm wide: its centre is solid.
+    return { star: at(135, 45), empty: at(180, 250), corner: at(1, 1) };
+  }, png.toString('base64'));
+  expect(alpha).toEqual({ star: 255, empty: 0, corner: 0 });
+});
