@@ -31,6 +31,11 @@ export interface ContourOptions {
    * without moving the line further from the artwork elsewhere. 0 = off.
    */
   fillGapsMm?: number;
+  /**
+   * Round inward corners of the cut line to at least this radius (mm) and
+   * output a smooth curve instead of straight segments. 0 = off.
+   */
+  roundCornersMm?: number;
 }
 
 const INF = 1e20;
@@ -222,10 +227,11 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
   const { widthMm: W, heightMm: H } = opts;
   const offset = Math.max(0, opts.offsetMm);
   const gap = Math.max(0, opts.fillGapsMm ?? 0);
+  const corner = Math.max(0, opts.roundCornersMm ?? 0);
   const threshold = opts.threshold ?? 128;
   const maxGrid = opts.maxGrid ?? 420;
   const res = Math.max(W, H) / maxGrid; // mm per cell
-  const pad = Math.ceil((offset + gap) / res) + 2;
+  const pad = Math.ceil((offset + gap + corner) / res) + 2;
   const gw = Math.ceil(W / res) + 2 * pad;
   const gh = Math.ceil(H / res) + 2 * pad;
 
@@ -251,7 +257,7 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
   // 2. Grow by the offset. To fill gaps, grow further by the gap size and then
   //    shrink back by it ("closing"): narrow notches stay filled, the rest returns
   //    to the normal distance.
-  let grown = fg;
+  let grown: Uint8Array = fg;
   if (offset + gap > 0) {
     const dist2 = distanceTransform(fg, gw, gh);
     const r = (offset + gap) / res;
@@ -274,6 +280,15 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
     } else for (let i = 0; i < grown.length; i++) if (fg[i]) grown[i] = 1;
   }
 
+  // 2b. Round corners: give inward corners (dips) at least the corner radius
+  //     ("closing" only adds area, so the line never moves closer to the art).
+  //     Outward corners already curve with the offset as radius; the smooth
+  //     curve output below stops them looking pointed.
+  if (corner > 0) {
+    const c = corner / res;
+    grown = erode(dilate(grown, gw, gh, c), gw, gh, c);
+  }
+
   // 3. Trace, keep outer loops only (holes are ignored).
   const minArea = 4; // cells²: ignore specks
   let outers = traceLoops(grown, gw, gh).filter((l) => polygonArea(l) > minArea);
@@ -285,8 +300,71 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
   const radiusCells = Math.round((s * 2.5) / res); // up to ±2.5 mm of averaging
   const tolMm = Math.max(0.02, res * 0.35) + s * 0.1;
   return outers.map((loop) => {
+    if (corner > 0) {
+      // Smooth curve instead of straight segments: no simplification; evenly
+      // spaced points (0.25 mm) averaged twice. The averaging span is kept small
+      // next to the offset (outward curves have the offset as radius, and
+      // averaging pulls them in slightly).
+      const span = Math.min(1, Math.max(0.25, 0.4 * offset)); // mm each side
+      const pre = smoothLoop(loop, Math.max(radiusCells, Math.round(Math.min(span, 0.5) / res)));
+      const mm = pre.map((p) => ({ x: (p.x - pad) * res, y: (p.y - pad) * res }));
+      const k = Math.max(1, Math.round(span / 0.25));
+      return smoothLoop(smoothLoop(resampleLoop(mm, 0.25), k), k);
+    }
     const smooth = smoothLoop(loop, radiusCells);
     const mm = smooth.map((p) => ({ x: (p.x - pad) * res, y: (p.y - pad) * res }));
     return simplifyLoop(mm, tolMm);
   });
+}
+
+/** Cells within `r` cells of a set cell. */
+function dilate(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const d2 = distanceTransform(mask, w, h);
+  const r2 = r * r;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = d2[i] <= r2 ? 1 : 0;
+  return out;
+}
+
+/** Set cells further than `r` cells from any unset cell. */
+function erode(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const inv = new Uint8Array(w * h);
+  for (let i = 0; i < inv.length; i++) inv[i] = mask[i] ? 0 : 1;
+  const d2 = distanceTransform(inv, w, h);
+  const r2 = r * r;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = mask[i] && d2[i] > r2 ? 1 : 0;
+  return out;
+}
+
+/** Points every `step` mm along a closed loop (keeps its shape, evens out spacing). */
+export function resampleLoop(poly: Polygon, step: number): Polygon {
+  const n = poly.length;
+  if (n < 3) return poly;
+  let total = 0;
+  for (let i = 0; i < n; i++) total += Math.hypot(poly[(i + 1) % n].x - poly[i].x, poly[(i + 1) % n].y - poly[i].y);
+  const count = Math.max(8, Math.round(total / step));
+  const d = total / count;
+  const out: Polygon = [];
+  let i = 0,
+    t = 0; // position: segment i, distance t into it
+  for (let k = 0; k < count; k++) {
+    let target = d;
+    if (k === 0) target = 0;
+    for (;;) {
+      const a = poly[i],
+        b = poly[(i + 1) % n];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (t + target <= len || i === n - 1) {
+        t += target;
+        const f = len > 0 ? Math.min(1, t / len) : 0;
+        out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+        break;
+      }
+      target -= len - t;
+      t = 0;
+      i++;
+    }
+  }
+  return out;
 }

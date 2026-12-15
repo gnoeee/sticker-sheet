@@ -22,6 +22,8 @@ export interface CutSettings {
   smoothness: number;
   /** Contour mode: bridge notches and gaps narrower than about twice this, mm (0 = off). */
   fillGapsMm: number;
+  /** Contour mode: round inward corners to at least this radius and draw a smooth curve, mm (0 = off). */
+  roundCornersMm: number;
   /** Preset mode. */
   shape: PresetShape;
   paddingMm: number;
@@ -124,6 +126,7 @@ export const DEFAULT_CUT: CutSettings = {
   offsetMm: 2,
   smoothness: 40,
   fillGapsMm: 0,
+  roundCornersMm: 0,
   shape: 'rounded',
   paddingMm: 2,
   cornerRadiusMm: 3,

@@ -141,3 +141,50 @@ describe('fill in gaps', () => {
     expect(Math.max(...ys)).toBeCloseTo(12, 0);
   });
 });
+
+describe('round corners', () => {
+  // An L-shaped artwork (outward corners and one inward corner), 20 × 20 mm.
+  const S = 20, px = 10;
+  const data = new Uint8Array(S * px * S * px);
+  for (let y = 0; y < S * px; y++)
+    for (let x = 0; x < S * px; x++) if (x < 8 * px || y >= 12 * px) data[y * S * px + x] = 255;
+  const mask = { width: S * px, height: S * px, data };
+  const trace = (roundCornersMm: number, offsetMm = 2) => traceContour(mask, { widthMm: S, heightMm: S, offsetMm, smoothness: 0, roundCornersMm })[0];
+  const inArt = (x: number, y: number) => x >= 0 && x <= S && y >= 0 && y <= S && (x <= 8 || y >= 12);
+  const distToArt = (p: { x: number; y: number }) => {
+    let best = Infinity;
+    for (let y = -1; y <= S + 1; y += 0.1) for (let x = -1; x <= S + 1; x += 0.1) if (inArt(x, y)) best = Math.min(best, Math.hypot(p.x - x, p.y - y));
+    return best;
+  };
+  const sharpestTurn = (poly: { x: number; y: number }[]) => {
+    let max = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[(i + poly.length - 1) % poly.length], b = poly[i], c = poly[(i + 1) % poly.length];
+      const t = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x));
+      max = Math.max(max, Math.min(t, 2 * Math.PI - t));
+    }
+    return (max * 180) / Math.PI;
+  };
+
+  it('has no sharp turns once rounded', () => {
+    expect(sharpestTurn(trace(0))).toBeGreaterThan(30);
+    expect(sharpestTurn(trace(3))).toBeLessThan(15);
+  });
+  it('fills the inward corner', () => {
+    // The inward corner of the art is at (8, 12); the plain line's dip is about 2.8 mm from it,
+    // rounding it with a 3 mm corner moves the line about 1.2 mm further out.
+    const nearest = (poly: { x: number; y: number }[]) => Math.min(...poly.map((p) => Math.hypot(p.x - 8, p.y - 12)));
+    expect(nearest(trace(0))).toBeLessThan(3.1);
+    expect(nearest(trace(3))).toBeGreaterThan(3.7);
+  });
+  it('never comes closer to the artwork than the cut line distance', () => {
+    for (const offset of [0.5, 2]) {
+      const poly = simplifyEvery(trace(3, offset), 4);
+      for (const p of poly) expect(distToArt(p)).toBeGreaterThan(offset * 0.85);
+    }
+  });
+});
+
+function simplifyEvery<T>(arr: T[], n: number): T[] {
+  return arr.filter((_, i) => i % n === 0);
+}

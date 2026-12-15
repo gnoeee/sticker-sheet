@@ -438,3 +438,29 @@ test('fill in gaps: a picture above its text gets one cut line instead of a pinc
   expect(await cutPaths()).toBe(1); // one outline bridging the gap
   await expect(page.locator('#cut-distance')).toHaveValue('2'); // border distance unchanged
 });
+
+test('round corners: the cut line becomes a smooth curve', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles(fx('heart.png'));
+  await page.getByTestId('library-item').first().click();
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  const cutPoints = async () => {
+    await page.getByRole('button', { name: 'Export PDF' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+    await dialog.getByLabel('Cricut or Silhouette').check();
+    await dialog.getByLabel('Print picture (PNG)').uncheck();
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download files' }).click()]);
+    const d = readFileSync(await download.path(), 'utf8').match(/ d="([^"]+)"/)![1];
+    return (d.match(/[ML]/g) ?? []).length;
+  };
+
+  const plain = await cutPoints();
+  await expect(page.locator('#cut-round-corners')).toHaveCount(0);
+  await page.getByLabel('Round corners').check();
+  await expect(page.locator('#cut-round-corners')).toHaveValue('3');
+  const rounded = await cutPoints();
+  expect(rounded).toBeGreaterThan(plain * 3); // drawn as a fine curve, not a few straight segments
+  await page.getByLabel('Round corners').uncheck();
+  expect(await cutPoints()).toBe(plain);
+});

@@ -103,6 +103,28 @@ export function CutLinePanel({ stickers, selected, notes, onApply }: Props) {
             onCommit={(v) => change({ fillGapsMm: v })}
             hint="Bridges narrow notches and gaps in the cut line (for example between a picture and its text) without making the border wider elsewhere. Try 3–6 mm. 0 = off."
           />
+          <div className="row">
+            <label>
+              <input
+                type="checkbox"
+                checked={(cut.roundCornersMm ?? 0) > 0}
+                onChange={(e) => change({ roundCornersMm: e.target.checked ? 3 : 0 })}
+              />{' '}
+              Round corners
+            </label>
+          </div>
+          {(cut.roundCornersMm ?? 0) > 0 && (
+            <NumberField
+              id="cut-round-corners"
+              label="Corner size"
+              value={cut.roundCornersMm}
+              min={0.5}
+              max={15}
+              step={0.5}
+              onCommit={(v) => change({ roundCornersMm: v })}
+            />
+          )}
+          <p className="hint">Turns sharp points and dips in the cut line into smooth curves, which cut cleaner and peel easier. Bigger corner size = rounder.</p>
         </>
       ) : (
         <>
