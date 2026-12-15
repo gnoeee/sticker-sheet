@@ -64,10 +64,10 @@ export function StickerPanel({ selected, total, assets, messages, onUpdate, onDu
             <button onClick={() => onAlign('bottom')} title="Line up bottom edges" aria-label="Line up bottom edges">⤓</button>
           </div>
           <div className="row">
-            <button onClick={() => onDistribute('horizontal')} disabled={selected.length < 3} title="Equal space between stickers, left to right">
+            <button onClick={() => onDistribute('horizontal')} disabled={selected.length < 3} title="Equal space between stickers in each row, left to right">
               Space evenly across
             </button>
-            <button onClick={() => onDistribute('vertical')} disabled={selected.length < 3} title="Equal space between stickers, top to bottom">
+            <button onClick={() => onDistribute('vertical')} disabled={selected.length < 3} title="Equal space between stickers in each column, top to bottom">
               Space evenly down
             </button>
           </div>

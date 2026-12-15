@@ -46,7 +46,8 @@ export default function App() {
    */
   const [removedAssets, setRemovedAssets] = useState<Set<string>>(() => new Set());
 
-  const addError = (text: string) => setErrors((e) => [...e, { id: newId('e'), text }]);
+  // The same note again replaces the old one (moved to the end) instead of stacking.
+  const addError = (text: string) => setErrors((e) => [...e.filter((x) => x.text !== text), { id: newId('e'), text }]);
 
   // ---------- library ----------
   const libraryAssets = useMemo(() => {
@@ -232,10 +233,23 @@ export default function App() {
       const b = before.get(p.id)!;
       return { id: p.id, x: round(s.x + p.x - b.x, 4), y: round(s.y + p.y - b.y, 4) };
     });
+    // Nothing moved: no Undo step.
+    if (patches.every((p) => { const s = selectedStickers.find((o) => o.id === p.id)!; return p.x === round(s.x, 4) && p.y === round(s.y, 4); })) return;
     dispatch({ type: 'updateStickers', patches });
   };
   const align = (mode: AlignMode) => moveByBoxes((b) => alignBoxes(b, mode));
-  const distribute = (axis: 'horizontal' | 'vertical') => moveByBoxes((b) => distributeBoxes(b, axis));
+  const distribute = (axis: 'horizontal' | 'vertical') =>
+    moveByBoxes((b) => {
+      const r = distributeBoxes(b, axis);
+      const line = axis === 'horizontal' ? 'row' : 'column';
+      if (r.tooTight && !r.spaced)
+        addError(`These stickers can't be spaced evenly without overlapping. Move the outer ones further apart, or line them up first.`);
+      else if (r.tooTight)
+        addError(`${r.tooTight} ${line}${r.tooTight > 1 ? 's were' : ' was'} left as ${r.tooTight > 1 ? 'they were' : 'it was'}: spacing ${r.tooTight > 1 ? 'them' : 'it'} would make stickers overlap. Line them up first for a neater result.`);
+      else if (!r.spaced)
+        addError(`Nothing to space: no ${line} has 3 or more of the selected stickers. Space evenly works on each ${line} of 3 or more.`);
+      return r.moves;
+    });
 
   // ---------- editing commands ----------
   const selectedStickers = doc.stickers.filter((s) => selection.includes(s.id));

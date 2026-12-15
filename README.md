@@ -69,7 +69,7 @@ If a file can't be used, a message explains why. For safety, anything inside an 
 - **Duplicate**, **Delete**, **Bring forward** and **Send backward** are on the right.
 - **Turn** a sticker with the round handle above it (it clicks into place every 45°), the **↺ 90° / ↻ 90°** buttons, or by typing an angle in **Turn**.
 - **Fill page with copies** (one sticker selected) fills the free space on the page with as many copies as fit, centred, keeping the page margin and the gap between cut lines. One **Undo** removes them all.
-- **Line up** (several stickers selected): line up their left edges, centres, right edges, tops, middles or bottoms. **Space evenly across / down** (3 or more) makes the gaps between them equal.
+- **Line up** (several stickers selected): line up their left edges, centres, right edges, tops, middles or bottoms. **Space evenly across / down** makes the gaps equal in each row (or column) of 3 or more selected stickers, keeping the outer ones in place. A row is left as it is if spacing it would make stickers overlap; the app tells you when that happens.
 - **Sheets:** the tabs above the page let you make several sheets with the same paper and settings. **+ Sheet** adds an empty one, **Copy** copies the one you're on, **Delete** removes it.
 - **Undo / Redo** are at the top (or `Ctrl+Z` / `Ctrl+Shift+Z`).
 - **Grid:** show or hide it, set its spacing, and turn on **Snap to grid** so stickers jump neatly onto grid lines.

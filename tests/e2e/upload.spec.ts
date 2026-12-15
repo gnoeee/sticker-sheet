@@ -233,3 +233,33 @@ test('line up and space evenly', async ({ page }) => {
   await page.getByRole('button', { name: 'Line up right edges' }).click();
   expect((await savedStickers(page)).map((s) => s.x + s.w)).toEqual([180, 180, 180]);
 });
+
+test('space evenly works row by row on a multi-row sheet, without overlaps', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('star.svg')]);
+  // Row 1 (y 20): three stickers, unevenly spaced. Row 2 (y 80): two stickers.
+  await placeAt(page, 30, 10, 20);
+  await placeAt(page, 30, 50, 20);
+  await placeAt(page, 30, 150, 20);
+  await placeAt(page, 30, 10, 80);
+  await placeAt(page, 30, 100, 80);
+  await page.locator('#sticker-y').blur();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByTestId('sticker-panel')).toContainText('5 stickers selected');
+
+  await page.getByRole('button', { name: 'Space evenly across' }).click();
+  // Row 1: span 10..180, widths 90 → gaps of 40, the middle one moves to x 80. Row 2 (two) stays.
+  expect(await savedStickers(page)).toEqual([
+    { x: 10, y: 20, w: 30 },
+    { x: 80, y: 20, w: 30 },
+    { x: 150, y: 20, w: 30 },
+    { x: 10, y: 80, w: 30 },
+    { x: 100, y: 80, w: 30 },
+  ]);
+  await expect(page.getByText('overlaps another one')).toHaveCount(0);
+
+  // No column has 3 stickers: nothing moves, and a note says why.
+  await page.getByRole('button', { name: 'Space evenly down' }).click();
+  await expect(page.getByText('Nothing to space: no column has 3 or more')).toBeVisible();
+  expect((await savedStickers(page)).map((s) => s.y)).toEqual([20, 20, 20, 80, 80]);
+});

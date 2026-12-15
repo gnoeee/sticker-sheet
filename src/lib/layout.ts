@@ -65,21 +65,79 @@ export function alignBoxes(boxes: Placed[], mode: AlignMode): { id: string; x: n
   });
 }
 
-/** Space stickers so the gaps between them are equal (the outermost ones stay put). Needs 3 or more. */
-export function distributeBoxes(boxes: Placed[], axis: 'horizontal' | 'vertical'): { id: string; x: number; y: number }[] {
-  if (boxes.length < 3) return boxes.map(({ id, x, y }) => ({ id, x, y }));
+export interface DistributeResult {
+  moves: { id: string; x: number; y: number }[];
+  /** Rows (or columns) of 3 or more that were spaced. */
+  spaced: number;
+  /** Rows (or columns) of 3 or more left alone because spacing them would make stickers overlap. */
+  tooTight: number;
+}
+
+/**
+ * Space evenly, row by row (across) or column by column (down). Stickers whose
+ * centres sit within the first sticker's height (width) form one row (column).
+ * Each row of 3 or more keeps its outer two stickers and its order and gets
+ * equal gaps in between. A row that would overlap, within itself or with
+ * another sticker, is left as it is.
+ */
+export function distributeBoxes(boxes: Placed[], axis: 'horizontal' | 'vertical'): DistributeResult {
   const h = axis === 'horizontal';
   const pos = (b: Placed) => (h ? b.x : b.y);
   const size = (b: Placed) => (h ? b.w : b.h);
-  const sorted = [...boxes].sort((a, b) => pos(a) - pos(b));
-  const start = pos(sorted[0]);
-  const end = Math.max(...sorted.map((b) => pos(b) + size(b)));
-  const gap = (end - start - sorted.reduce((n, b) => n + size(b), 0)) / (sorted.length - 1);
-  let cursor = start;
-  const out = new Map<string, number>();
-  for (const b of sorted) {
-    out.set(b.id, cursor);
-    cursor += size(b) + gap;
+  // The other direction decides which line a sticker belongs to.
+  const crossPos = (b: Placed) => (h ? b.y : b.x);
+  const crossSize = (b: Placed) => (h ? b.h : b.w);
+  const crossMid = (b: Placed) => crossPos(b) + crossSize(b) / 2;
+
+  const lines: Placed[][] = [];
+  for (const b of [...boxes].sort((a, c) => crossMid(a) - crossMid(c))) {
+    const line = lines.find((l) => crossMid(b) >= crossPos(l[0]) && crossMid(b) <= crossPos(l[0]) + crossSize(l[0]));
+    if (line) line.push(b);
+    else lines.push([b]);
   }
-  return boxes.map((b) => ({ id: b.id, x: h ? out.get(b.id)! : b.x, y: h ? b.y : out.get(b.id)! }));
+
+  // Planned positions per line.
+  const plans: Map<string, number>[] = [];
+  let tooTight = 0;
+  for (const line of lines) {
+    if (line.length < 3) continue;
+    const sorted = [...line].sort((a, c) => pos(a) - pos(c));
+    const start = pos(sorted[0]);
+    const end = Math.max(...sorted.map((b) => pos(b) + size(b)));
+    const gap = (end - start - sorted.reduce((n, b) => n + size(b), 0)) / (sorted.length - 1);
+    if (gap < 0) {
+      tooTight++;
+      continue;
+    }
+    const plan = new Map<string, number>();
+    let cursor = start;
+    for (const b of sorted) {
+      plan.set(b.id, cursor);
+      cursor += size(b) + gap;
+    }
+    plans.push(plan);
+  }
+
+  // A line whose spacing would push a sticker into one it didn't touch before
+  // (for example a sticker of a neighbouring, uneven row) is left as it is.
+  const place = (active: Map<string, number>[]) =>
+    boxes.map((b) => {
+      const p = active.find((pl) => pl.has(b.id))?.get(b.id);
+      return { ...b, x: h && p !== undefined ? p : b.x, y: !h && p !== undefined ? p : b.y };
+    });
+  const touch = (a: Placed, c: Placed) => a.x < c.x + c.w - 1e-6 && c.x < a.x + a.w - 1e-6 && a.y < c.y + c.h - 1e-6 && c.y < a.y + a.h - 1e-6;
+  let active = plans;
+  for (;;) {
+    const placed = place(active);
+    let blocked: Map<string, number> | undefined;
+    for (let i = 0; i < placed.length && !blocked; i++)
+      for (let j = i + 1; j < placed.length && !blocked; j++)
+        if (touch(placed[i], placed[j]) && !touch(boxes[i], boxes[j]))
+          blocked = active.find((pl) => pl.has(placed[i].id) && pl.get(placed[i].id) !== pos(boxes[i])) ?? active.find((pl) => pl.has(placed[j].id));
+    if (!blocked) break;
+    active = active.filter((pl) => pl !== blocked);
+    tooTight++;
+  }
+  const moves = place(active).map(({ id, x, y }) => ({ id, x, y }));
+  return { moves, spaced: active.length, tooTight };
 }
