@@ -262,7 +262,9 @@ export async function buildPdf(
       ops.push(op('EMC'));
     }
 
-    page.pushOperators(...ops);
+    // In batches: a sheet of detailed cut lines can have more drawing steps
+    // than a browser allows as arguments to one call.
+    for (let i = 0; i < ops.length; i += 10000) page.pushOperators(...ops.slice(i, i + 10000));
   }
   return pdf.save();
 }

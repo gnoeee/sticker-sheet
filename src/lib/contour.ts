@@ -309,7 +309,9 @@ export function traceContour(mask: MaskLike, opts: ContourOptions): Polygon[] {
       const pre = smoothLoop(loop, Math.max(radiusCells, Math.round(Math.min(span, 0.5) / res)));
       const mm = pre.map((p) => ({ x: (p.x - pad) * res, y: (p.y - pad) * res }));
       const k = Math.max(1, Math.round(span / 0.25));
-      return smoothLoop(smoothLoop(resampleLoop(mm, 0.25), k), k);
+      // Then drop points that don't change the curve (within 0.005 mm): far
+      // fewer on gentle curves, all of them kept on tight bends.
+      return simplifyLoop(smoothLoop(smoothLoop(resampleLoop(mm, 0.25), k), k), 0.005);
     }
     const smooth = smoothLoop(loop, radiusCells);
     const mm = smooth.map((p) => ({ x: (p.x - pad) * res, y: (p.y - pad) * res }));
