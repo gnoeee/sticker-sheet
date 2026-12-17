@@ -135,6 +135,7 @@ What you get:
 - SVG and PDF artwork stays sharp (vector); PNGs are included at full resolution.
 - Cut lines are thin 0.25 pt lines in a special colour called **CutContour**, which most cutting software recognises. They show as magenta on screen.
 - **Stickers** and **Cut Lines** are separate layers in the PDF, so you can switch either one off in Adobe Acrobat (Layers panel).
+- Tick **Each layer on its own page** to get one PDF where every layer has its own page: for each sheet, a page with the stickers, then the cutting marks, then the cut lines. All pages are the full paper size, so they line up exactly. Handy when the printer and the cutter need separate files or pages.
 - The grid, margin guides and warnings are never included in the PDF.
 
 **Cricut or Silhouette** – these machines' apps don't read the CutContour colour, so you get two files the size of the page instead: a **print picture** (PNG, 300 DPI, see-through background) and the **cut lines** (SVG). They are made for the sheet you are looking at.

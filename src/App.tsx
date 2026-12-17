@@ -600,7 +600,7 @@ export default function App() {
           onCancel={() => setExportOpen(false)}
           sheetCount={allSheets(doc).length}
           currentSheet={doc.currentSheet ?? 0}
-          onExport={async (format, layers, everySheet) => {
+          onExport={async (format, layers, everySheet, layersOnSeparatePages) => {
             const sheets = everySheet ? allSheets(doc) : [doc.stickers];
             // Outlines and fills for stickers on every exported sheet (not just the one on screen).
             const all = sheets.flat();
@@ -617,7 +617,7 @@ export default function App() {
             const withMarks = cropMarks.enabled && layers.cropMarks !== false;
             if (format === 'pdf') {
               const marks = withMarks ? { segments: sheets.map((sh) => marksFor(sh, allOutlines)), colour: cropMarks.colour } : undefined;
-              const bytes = await buildPdf(doc, assets, allOutlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, cropMarks: marks, ...extras }, sheets);
+              const bytes = await buildPdf(doc, assets, allOutlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, cropMarks: marks, layersOnSeparatePages, ...extras }, sheets);
               downloadBytes(bytes, 'sticker-sheet.pdf');
             } else {
               const marks = withMarks ? { segments: markSegments, colour: cropMarks.colour } : undefined;

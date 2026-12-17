@@ -32,6 +32,11 @@ export interface ExportOptions {
   fills?: Map<string, Polygon[]>;
   /** Bleed pictures (stretched edge colours) per sticker, drawn under the artwork. */
   bleeds?: Map<string, BleedImage>;
+  /**
+   * Each layer on its own page: per sheet, a page of stickers, then one of
+   * cutting marks, then one of cut lines (only the layers included).
+   */
+  layersOnSeparatePages?: boolean;
   /** Cutting marks, one list per sheet (same order as the sheets), and their colour. */
   cropMarks?: { segments: Segment[][]; colour: string };
 }
@@ -187,7 +192,18 @@ export async function buildPdf(
   };
   const sheet = sheetCutPolygon(doc.sheetCut, w, h);
 
+  type Part = 'stickers' | 'marks' | 'cut';
+  const pages: { sheetIndex: number; stickers: Sticker[]; parts: Part[] }[] = [];
   for (const [sheetIndex, stickers] of sheets.entries()) {
+    const parts: Part[] = [];
+    if (opts.includeStickers) parts.push('stickers');
+    if (marks && (marks.segments[sheetIndex]?.length ?? 0) > 0) parts.push('marks');
+    if (opts.includeCutLines) parts.push('cut');
+    if (opts.layersOnSeparatePages) for (const part of parts) pages.push({ sheetIndex, stickers, parts: [part] });
+    else pages.push({ sheetIndex, stickers, parts });
+  }
+
+  for (const { sheetIndex, stickers, parts } of pages) {
     const page = pdf.addPage([mmToPt(w), pageH]);
     const resources = page.node.normalizedEntries().Resources as PDFDict;
     if (ocgRefs.length) resources.set(PDFName.of('Properties'), properties);
@@ -208,7 +224,7 @@ export async function buildPdf(
     };
 
     // ---- Stickers layer ----
-    if (opts.includeStickers) {
+    if (parts.includes('stickers')) {
       ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCStickers')));
       for (const s of stickers) {
         const asset = assets.get(s.assetId);
@@ -248,7 +264,7 @@ export async function buildPdf(
 
     // ---- Cutting Marks layer (printed, in the chosen colour) ----
     const sheetMarks = marks?.segments[sheetIndex] ?? [];
-    if (marks && sheetMarks.length) {
+    if (marks && sheetMarks.length && parts.includes('marks')) {
       const [r, g, b] = hexToRgb01(marks.colour);
       ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCCropMarks')), op('q'), op('RG', num(r), num(g), num(b)), op('w', num(mmToPt(CROP_MARK_WIDTH_MM))), op('J', num(0)));
       for (const m of sheetMarks) {
@@ -260,7 +276,7 @@ export async function buildPdf(
     }
 
     // ---- Cut Lines layer (drawn last, so always on top) ----
-    if (opts.includeCutLines) {
+    if (parts.includes('cut')) {
       const cutStickers = stickers.filter((s) => s.cut && outlines.get(s.id)?.length);
       ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCCutLines')));
       if (cutStickers.length || sheet) {

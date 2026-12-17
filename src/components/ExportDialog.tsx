@@ -23,7 +23,7 @@ interface Props {
   sheetCount: number;
   currentSheet: number;
   onCancel: () => void;
-  onExport: (format: ExportFormat, layers: LayerVisibility, allSheets: boolean) => Promise<void>;
+  onExport: (format: ExportFormat, layers: LayerVisibility, allSheets: boolean, layersOnSeparatePages: boolean) => Promise<void>;
   /** Cutting marks are switched on for this project. */
   cropMarks?: boolean;
 }
@@ -34,6 +34,7 @@ export function ExportDialog(props: Props) {
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [layers, setLayers] = useState<LayerVisibility>(defaults);
   const [busy, setBusy] = useState(false);
+  const [separatePages, setSeparatePages] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pdf = format === 'pdf';
 
@@ -41,7 +42,7 @@ export function ExportDialog(props: Props) {
     setBusy(true);
     setError(null);
     try {
-      await onExport(format, layers, format === 'pdf' && sheetCount > 1 && everySheet);
+      await onExport(format, layers, format === 'pdf' && sheetCount > 1 && everySheet, format === 'pdf' && separatePages);
     } catch (e) {
       console.error(e);
       setError(
@@ -117,6 +118,26 @@ export function ExportDialog(props: Props) {
             <span className="hint">· {pdf ? 'their own layer, in your colour' : 'printed on the picture'}</span>
           </div>
         )}
+
+        {pdf && (() => {
+          const chosen = [layers.stickers && 'stickers', cropMarks && layers.cropMarks !== false && 'cutting marks', layers.cutLines && 'cut lines'].filter(Boolean) as string[];
+          const sheetsOut = sheetCount > 1 && everySheet ? sheetCount : 1;
+          return (
+            <>
+              <div className="row">
+                <label>
+                  <input type="checkbox" checked={separatePages} onChange={(e) => setSeparatePages(e.target.checked)} /> Each layer on its own page
+                </label>
+              </div>
+              {separatePages && (
+                <p className="hint" data-testid="separate-pages-hint">
+                  One PDF with {chosen.length * sheetsOut} page{chosen.length * sheetsOut === 1 ? '' : 's'}: {sheetsOut > 1 ? 'for each sheet, ' : ''}
+                  {chosen.length ? chosen.join(', then ') : 'no layers chosen'}. Every page is the full paper size, so they line up exactly.
+                </p>
+              )}
+            </>
+          );
+        })()}
 
         {pdf ? (
           <>

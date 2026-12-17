@@ -506,3 +506,23 @@ test('cutting marks: their own layer, in the chosen colour, on screen and in the
   const off = await inspectPdf(readFileSync(await exportPdf(page, 'no-marks.pdf')));
   expect(off.layers).not.toContain('Cutting Marks');
 });
+
+test('export: each layer on its own page of one PDF', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('heart.png')]);
+  await page.getByTestId('library-item').first().click();
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+  await page.getByRole('button', { name: 'Add sheet' }).click();
+  await page.getByTestId('library-item').first().click();
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export PDF' });
+  await expect(dialog.getByTestId('separate-pages-hint')).toHaveCount(0);
+  await dialog.getByLabel('Each layer on its own page').check();
+  await expect(dialog.getByTestId('separate-pages-hint')).toContainText('One PDF with 4 pages: for each sheet, stickers, then cut lines');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download PDF' }).click()]);
+  const report = await inspectPdf(readFileSync(await download.path()));
+  expect(report.pages).toBe(4);
+  expect(report.layers).toEqual(expect.arrayContaining(['Stickers', 'Cut Lines']));
+});
