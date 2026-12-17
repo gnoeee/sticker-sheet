@@ -24,10 +24,12 @@ interface Props {
   currentSheet: number;
   onCancel: () => void;
   onExport: (format: ExportFormat, layers: LayerVisibility, allSheets: boolean) => Promise<void>;
+  /** Cutting marks are switched on for this project. */
+  cropMarks?: boolean;
 }
 
 export function ExportDialog(props: Props) {
-  const { pageLabel, pageW, pageH, defaults, stickerCount, cutCount, sheetCut, warningCount, printDpi, contentSize, sheetCount, currentSheet, onCancel, onExport } = props;
+  const { cropMarks, pageLabel, pageW, pageH, defaults, stickerCount, cutCount, sheetCut, warningCount, printDpi, contentSize, sheetCount, currentSheet, onCancel, onExport } = props;
   const [everySheet, setEverySheet] = useState(true);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [layers, setLayers] = useState<LayerVisibility>(defaults);
@@ -107,6 +109,15 @@ export function ExportDialog(props: Props) {
           <span className="hint">· {cutCount} with a cut line{sheetCut && ', plus the sheet cut'}{pdf && ', saved as spot colour “CutContour”'}</span>
         </div>
 
+        {cropMarks && (
+          <div className="row">
+            <label>
+              <input type="checkbox" checked={layers.cropMarks !== false} onChange={(e) => setLayers({ ...layers, cropMarks: e.target.checked })} /> Cutting marks
+            </label>
+            <span className="hint">· {pdf ? 'their own layer, in your colour' : 'printed on the picture'}</span>
+          </div>
+        )}
+
         {pdf ? (
           <>
             <p className="hint">Print it at “Actual size” (not “Fit to page”) so the cut lines line up.</p>
@@ -135,7 +146,7 @@ export function ExportDialog(props: Props) {
         {error && <div className="msg error">{error}</div>}
         <div className="actions">
           <button onClick={onCancel} disabled={busy}>Cancel</button>
-          <button className="primary" onClick={run} disabled={busy || (!layers.stickers && !layers.cutLines)}>
+          <button className="primary" onClick={run} disabled={busy || (!layers.stickers && !layers.cutLines && !(pdf && cropMarks && layers.cropMarks !== false))}>
             {busy ? (pdf ? 'Making PDF…' : 'Making files…') : pdf ? 'Download PDF' : 'Download files'}
           </button>
         </div>

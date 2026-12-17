@@ -464,3 +464,45 @@ test('round corners: the cut line becomes a smooth curve', async ({ page }) => {
   await page.getByLabel('Round corners').uncheck();
   expect(await cutPoints()).toBe(plain);
 });
+
+test('cutting marks: their own layer, in the chosen colour, on screen and in the PDF', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('file-input').setInputFiles([fx('heart.png')]);
+  await page.getByTestId('library-item').first().click();
+  await setField(page, 'sticker-width', 40);
+  await page.getByRole('button', { name: 'Add cut lines' }).click();
+  await page.getByRole('button', { name: 'Fill page with copies' }).click();
+
+  const layers = page.getByTestId('layers-panel');
+  await expect(layers.getByLabel('Show Cutting Marks')).toHaveCount(0);
+  await layers.getByLabel('Add cutting marks').check();
+  await expect(layers.getByLabel('Show Cutting Marks')).toBeChecked();
+  await layers.getByLabel('Cutting mark colour code').fill('#cc0000');
+  await layers.getByLabel('Cutting mark colour code').press('Enter');
+  await expect(page.locator('#crop-mark-length')).toHaveValue('5');
+  await page.locator('main, .canvas-wrap, body').first().screenshot({ path: 'test-results/cutting-marks.png' });
+
+  // Export dialog offers the marks; the PDF gets a "Cutting Marks" layer drawn in red.
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export PDF' }).getByLabel('Cutting marks')).toBeChecked();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  const file = await exportPdf(page, 'cutting-marks.pdf');
+  const report = await inspectPdf(readFileSync(file));
+  expect(report.layers).toEqual(expect.arrayContaining(['Stickers', 'Cutting Marks', 'Cut Lines']));
+  const { PDFDocument, PDFRawStream, decodePDFRawStream } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(readFileSync(file));
+  const contents = pdf
+    .getPage(0)
+    .node.Contents();
+  const streams = contents && 'asArray' in contents ? contents.asArray() : [contents];
+  const text = streams
+    .map((ref) => pdf.context.lookup(ref!))
+    .map((st) => (st instanceof PDFRawStream ? new TextDecoder().decode(decodePDFRawStream(st).decode()) : String(st)))
+    .join('\n');
+  expect(text).toMatch(/\/OC \/OCCropMarks BDC\s*q\s*0\.8 0 0 RG/);
+
+  // Switching it off removes the layer from the PDF.
+  await layers.getByLabel('Add cutting marks').uncheck();
+  const off = await inspectPdf(readFileSync(await exportPdf(page, 'no-marks.pdf')));
+  expect(off.layers).not.toContain('Cutting Marks');
+});

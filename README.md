@@ -121,6 +121,8 @@ Cut lines move, resize, turn and duplicate together with their sticker.
 
 The **Layers** box on the right lets you hide or show **Stickers** and **Cut Lines** on screen. Cut lines always sit on top.
 
+**Cutting marks:** tick **Add cutting marks** (in the Layers box) to print marks that show where to cut with a knife or guillotine. Between stickers that are close together, a cross sits in the middle of the gap; corners with nothing nearby get marks pointing outwards; and short ticks at the page edges line up with the sticker edges (untick **Also at the page edges** to leave those out). Choose their colour and **Mark length**. The marks are never printed on a sticker. They get their own **Cutting Marks** layer: in the PDF you can switch it off in Acrobat, and for Cricut / Silhouette they're printed on the picture.
+
 ### 7. Download
 
 Click **Export PDF** and choose the kind of file.

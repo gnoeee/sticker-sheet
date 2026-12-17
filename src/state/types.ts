@@ -1,3 +1,4 @@
+import type { CropMarkSettings } from '../lib/cropMarks';
 // Document model. Every length is in millimetres.
 import type { TextSpec } from '../lib/textArt';
 
@@ -58,6 +59,8 @@ export interface GridSettings {
 export interface LayerVisibility {
   stickers: boolean;
   cutLines: boolean;
+  /** Missing in projects saved before cutting marks existed (= shown). */
+  cropMarks?: boolean;
 }
 
 /** A cut line around the whole sheet (rounded rectangle), for kiss-cut sticker sheets. */
@@ -79,6 +82,8 @@ export interface DocState {
   layers: LayerVisibility;
   /** Missing in projects saved before this existed. */
   sheetCut?: SheetCut;
+  /** Cutting marks for knife or guillotine. Missing = off. */
+  cropMarks?: CropMarkSettings;
   /**
    * Every sheet of the project (same paper and settings). The entry at `currentSheet` is
    * out of date: `stickers` above is the sheet being edited. Missing = a single sheet.

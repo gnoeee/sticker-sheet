@@ -199,7 +199,7 @@ export function CutLinePanel({ stickers, selected, notes, onApply }: Props) {
 }
 
 /** Swatch bar + colour picker + hex box. */
-function FillColour({ value, onPreview, onCommit }: { value: string; onPreview: (c: string) => void; onCommit: (c: string) => void }) {
+export function FillColour({ value, onPreview, onCommit, label = 'Fill colour' }: { value: string; onPreview: (c: string) => void; onCommit: (c: string) => void; label?: string }) {
   const pickerRef = useRef<HTMLInputElement>(null);
   const [hex, setHex] = useState(value);
   const [bad, setBad] = useState(false);
@@ -230,7 +230,7 @@ function FillColour({ value, onPreview, onCommit }: { value: string; onPreview: 
 
   return (
     <div className="fill-colour">
-      <div className="swatches" role="radiogroup" aria-label="Fill colour">
+      <div className="swatches" role="radiogroup" aria-label={label}>
         {FILL_SWATCHES.map((s) => (
           <button
             key={s.hex}
@@ -256,7 +256,7 @@ function FillColour({ value, onPreview, onCommit }: { value: string; onPreview: 
         <span className="swatch" style={{ background: value, border: '1px solid #ccc', width: 16, height: 16 }} />
         <input
           type="text"
-          aria-label="Fill colour code"
+          aria-label={`${label} code`}
           className={bad ? 'invalid' : ''}
           style={{ width: 90 }}
           value={hex}

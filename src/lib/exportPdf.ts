@@ -1,3 +1,4 @@
+import { CROP_MARK_WIDTH_MM, type Segment } from './cropMarks';
 // PDF export. Writes the page at exactly the chosen size (1 mm = 72/25.4 pt):
 //  - "Stickers" and "Cut Lines" as real optional content groups (OCGs)
 //  - SVG and PDF art as vector Form XObjects, PNG at original resolution
@@ -31,6 +32,8 @@ export interface ExportOptions {
   fills?: Map<string, Polygon[]>;
   /** Bleed pictures (stretched edge colours) per sticker, drawn under the artwork. */
   bleeds?: Map<string, BleedImage>;
+  /** Cutting marks, one list per sheet (same order as the sheets), and their colour. */
+  cropMarks?: { segments: Segment[][]; colour: string };
 }
 
 /** `cm` matrix that maps an image's unit square onto a sticker-local rectangle on the page (follows turns). */
@@ -120,6 +123,8 @@ export async function buildPdf(
     ocgRefs.push(ref);
   };
   if (opts.includeStickers) addOcg('Stickers', 'OCStickers');
+  const marks = opts.cropMarks && opts.cropMarks.segments.some((l) => l.length) ? opts.cropMarks : null;
+  if (marks) addOcg('Cutting Marks', 'OCCropMarks');
   if (opts.includeCutLines) addOcg('Cut Lines', 'OCCutLines');
   if (ocgRefs.length) {
     pdf.catalog.set(
@@ -182,7 +187,7 @@ export async function buildPdf(
   };
   const sheet = sheetCutPolygon(doc.sheetCut, w, h);
 
-  for (const stickers of sheets) {
+  for (const [sheetIndex, stickers] of sheets.entries()) {
     const page = pdf.addPage([mmToPt(w), pageH]);
     const resources = page.node.normalizedEntries().Resources as PDFDict;
     if (ocgRefs.length) resources.set(PDFName.of('Properties'), properties);
@@ -239,6 +244,19 @@ export async function buildPdf(
         ops.push(op('cm', ...m.map(numFine)), op('Do', name), op('Q'));
       }
       ops.push(op('EMC'));
+    }
+
+    // ---- Cutting Marks layer (printed, in the chosen colour) ----
+    const sheetMarks = marks?.segments[sheetIndex] ?? [];
+    if (marks && sheetMarks.length) {
+      const [r, g, b] = hexToRgb01(marks.colour);
+      ops.push(op('BDC', PDFName.of('OC'), PDFName.of('OCCropMarks')), op('q'), op('RG', num(r), num(g), num(b)), op('w', num(mmToPt(CROP_MARK_WIDTH_MM))), op('J', num(0)));
+      for (const m of sheetMarks) {
+        const [x1, y1] = toPt(m.x1, m.y1);
+        const [x2, y2] = toPt(m.x2, m.y2);
+        ops.push(op('m', num(x1), num(y1)), op('l', num(x2), num(y2)));
+      }
+      ops.push(op('S'), op('Q'), op('EMC'));
     }
 
     // ---- Cut Lines layer (drawn last, so always on top) ----

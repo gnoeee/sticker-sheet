@@ -123,6 +123,7 @@ export function normalizeDoc(d: unknown): DocState {
     page: { ...initialDoc.page, ...(doc.page ?? {}) },
     grid: { ...initialDoc.grid, ...(doc.grid ?? {}) },
     layers: { ...initialDoc.layers, ...(doc.layers ?? {}) },
+    cropMarks: { ...initialDoc.cropMarks!, ...(doc.cropMarks ?? {}) },
     sheetCut: { ...initialDoc.sheetCut!, ...(doc.sheetCut ?? {}) },
     stickers,
     sheets,

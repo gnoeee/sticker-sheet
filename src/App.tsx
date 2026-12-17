@@ -14,6 +14,7 @@ import { alignBoxes, distributeBoxes, fillPagePositions, type AlignMode } from '
 import { buildCutSvg, contentBounds, printDpi, renderPrintPng } from './lib/exportCricut';
 import { PAGE_SIZES } from './lib/units';
 import { LayersPanel } from './components/LayersPanel';
+import { cropMarkSegments, DEFAULT_CROP_MARKS, type CropMarkSettings } from './lib/cropMarks';
 import { SpacingPanel } from './components/SpacingPanel';
 import { StickerPanel } from './components/StickerPanel';
 import { boundsOf, findGapViolations, findMarginViolations, findOffPage, placedRect, placePolygon, type Polygon, type Shape } from './lib/geometry';
@@ -356,6 +357,7 @@ export default function App() {
 
   /** Stretched edge colours (bleed without a fill). Made in the background. */
   const [bleeds, setBleeds] = useState<Map<string, BleedImage>>(new Map());
+
   const collectBleeds = useCallback(async (stickers: Sticker[]) => {
     const m = new Map<string, BleedImage>();
     await Promise.all(
@@ -375,6 +377,26 @@ export default function App() {
   }, [doc.stickers, collectBleeds]);
 
   const { w: pageW, h: pageH } = pageDims(doc.page);
+
+  // ---------- cutting marks ----------
+  /** Colour shown while dragging in the colour picker (saved when you let go). */
+  const [markColourPreview, setMarkColourPreview] = useState<string | null>(null);
+  const cropMarks: CropMarkSettings = { ...DEFAULT_CROP_MARKS, ...doc.cropMarks, ...(markColourPreview ? { colour: markColourPreview } : {}) };
+  /** Marks around each sticker's cut line (or its artwork when it has none). */
+  const marksFor = (stickers: Sticker[], outlineMap: Map<string, Polygon[]>) =>
+    cropMarkSegments(
+      stickers.map((s) => {
+        const cut = (s.cut ? outlineMap.get(s.id) : undefined) ?? [];
+        return boundsOf([placedRect(s), ...cut.map((p) => placePolygon(p, s))]);
+      }),
+      { w: pageW, h: pageH },
+      cropMarks,
+    );
+  const markSegments = useMemo(
+    () => (cropMarks.enabled ? marksFor(doc.stickers, outlines) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cropMarks.enabled, cropMarks.lengthMm, cropMarks.atPageEdges, doc.stickers, outlines, pageW, pageH],
+  );
   const spacing = useMemo(() => {
     // Measure between cut lines, or the artwork edge when a sticker has no cut line.
     const shapes: Shape[] = doc.stickers.map((s) => {
@@ -456,6 +478,7 @@ export default function App() {
         outlines={outlines}
         fills={fills}
         bleeds={bleeds}
+        cropMarks={cropMarks.enabled ? { segments: markSegments, colour: cropMarks.colour } : null}
         warnings={warnings}
         onSelect={setSelection}
         onUpdate={(patches) => dispatch({ type: 'updateStickers', patches })}
@@ -502,7 +525,16 @@ export default function App() {
           warningCount={spacingWarningCount}
         />
         <SheetCutPanel sheetCut={doc.sheetCut ?? initialDoc.sheetCut!} onChange={(sheetCut) => dispatch({ type: 'setSheetCut', sheetCut })} />
-        <LayersPanel layers={doc.layers} onChange={(layers) => dispatch({ type: 'setLayers', layers })} />
+        <LayersPanel
+          layers={doc.layers}
+          onChange={(layers) => dispatch({ type: 'setLayers', layers })}
+          cropMarks={cropMarks}
+          onCropMarks={(patch, commit = true) => {
+            if (!commit) return setMarkColourPreview(patch.colour ?? null);
+            setMarkColourPreview(null);
+            dispatch({ type: 'setCropMarks', cropMarks: patch });
+          }}
+        />
       </aside>
       {errors.length > 0 && (
         <div className="errors" role="alert">
@@ -557,7 +589,8 @@ export default function App() {
           pageLabel={doc.page.sizeId === 'custom' ? 'Custom' : PAGE_SIZES.find((p) => p.id === doc.page.sizeId)?.label.split(' (')[0] ?? doc.page.sizeId}
           pageW={pageW}
           pageH={pageH}
-          defaults={doc.layers}
+          defaults={{ ...doc.layers, cropMarks: cropMarks.enabled && doc.layers.cropMarks !== false }}
+          cropMarks={cropMarks.enabled}
           stickerCount={doc.stickers.length}
           cutCount={doc.stickers.filter((s) => s.cut).length}
           sheetCut={!!sheetCutPolygon(doc.sheetCut, pageW, pageH)}
@@ -581,11 +614,14 @@ export default function App() {
               if (grown?.length) allFills.set(s.id, grown);
             }
             const extras = { fills: allFills, bleeds: await collectBleeds(all) };
+            const withMarks = cropMarks.enabled && layers.cropMarks !== false;
             if (format === 'pdf') {
-              const bytes = await buildPdf(doc, assets, allOutlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, ...extras }, sheets);
+              const marks = withMarks ? { segments: sheets.map((sh) => marksFor(sh, allOutlines)), colour: cropMarks.colour } : undefined;
+              const bytes = await buildPdf(doc, assets, allOutlines, { includeStickers: layers.stickers, includeCutLines: layers.cutLines, cropMarks: marks, ...extras }, sheets);
               downloadBytes(bytes, 'sticker-sheet.pdf');
             } else {
-              if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc), extras), 'sticker-sheet-print.png', 'image/png');
+              const marks = withMarks ? { segments: markSegments, colour: cropMarks.colour } : undefined;
+              if (layers.stickers) downloadBytes(await renderPrintPng(doc, assets, outlines, printDpi(doc), { ...extras, cropMarks: marks }), 'sticker-sheet-print.png', 'image/png');
               if (layers.cutLines) {
                 if (layers.stickers) await new Promise((r) => setTimeout(r, 400)); // browsers may block two downloads at once
                 downloadBytes(new TextEncoder().encode(buildCutSvg(doc, outlines)), 'sticker-sheet-cut.svg', 'image/svg+xml');

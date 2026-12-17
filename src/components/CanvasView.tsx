@@ -1,3 +1,4 @@
+import { CROP_MARK_WIDTH_MM, type Segment } from '../lib/cropMarks';
 import Konva from 'konva';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
@@ -24,6 +25,8 @@ interface Props {
   /** Fill shapes that differ from the cut line (bleed). */
   fills: Map<string, Polygon[]>;
   bleeds: Map<string, BleedImage>;
+  /** Cutting marks to draw (null = off). */
+  cropMarks: { segments: Segment[]; colour: string } | null;
   warnings: Warnings;
   onSelect: (ids: string[]) => void;
   onUpdate: (patches: StickerPatch[]) => void;
@@ -73,7 +76,7 @@ function flat(poly: Polygon, dx: number, dy: number, sx = 1, sy = 1): number[] {
   return out;
 }
 
-export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, warnings, onSelect, onUpdate, onDropAsset, children }: Props) {
+export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, cropMarks, warnings, onSelect, onUpdate, onDropAsset, children }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -383,6 +386,15 @@ export function CanvasView({ doc, assets, selection, outlines, fills, bleeds, wa
             );
           })}
         </Layer>
+
+        {/* Cutting Marks layer: printed guides, between the stickers and the cut lines. */}
+        {cropMarks && (
+          <Layer visible={doc.layers.cropMarks !== false} listening={false}>
+            {cropMarks.segments.map((m, i) => (
+              <Line key={i} points={[m.x1, m.y1, m.x2, m.y2]} stroke={cropMarks.colour} strokeWidth={CROP_MARK_WIDTH_MM} hitStrokeWidth={0} />
+            ))}
+          </Layer>
+        )}
 
         {/* Cut Lines layer: always drawn above stickers. */}
         <Layer visible={doc.layers.cutLines} listening={false}>

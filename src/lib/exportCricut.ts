@@ -1,3 +1,4 @@
+import { CROP_MARK_WIDTH_MM, type Segment } from './cropMarks';
 // Export for home cutting machines (Cricut Design Space, Silhouette Studio):
 // they don't read spot colours in PDFs. Instead they take a picture to print
 // and a separate SVG with the cut lines, both the size of the page.
@@ -81,7 +82,7 @@ export async function renderPrintPng(
   assets: Map<string, Asset>,
   outlines: Map<string, Polygon[]>,
   dpi: number,
-  extras: { fills?: Map<string, Polygon[]>; bleeds?: Map<string, BleedImage> } = {},
+  extras: { fills?: Map<string, Polygon[]>; bleeds?: Map<string, BleedImage>; cropMarks?: { segments: Segment[]; colour: string } } = {},
 ): Promise<Uint8Array> {
   const { w, h } = pageDims(doc.page);
   const pxPerMm = dpi / 25.4;
@@ -128,6 +129,16 @@ export async function renderPrintPng(
       ctx.drawImage(await loadImage(a.previewUrl), 0, 0, s.w, s.h);
     }
     ctx.restore();
+  }
+  if (extras.cropMarks?.segments.length) {
+    ctx.strokeStyle = extras.cropMarks.colour;
+    ctx.lineWidth = CROP_MARK_WIDTH_MM;
+    ctx.beginPath();
+    for (const m of extras.cropMarks.segments) {
+      ctx.moveTo(m.x1, m.y1);
+      ctx.lineTo(m.x2, m.y2);
+    }
+    ctx.stroke();
   }
 
   const blob: Blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/png'));
